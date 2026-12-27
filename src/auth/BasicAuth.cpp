@@ -8,6 +8,7 @@
  */
 
 #include "auth/BasicAuth.hpp"
+#include "data/ServerTypes.hpp"
 #include "security/Base64.hpp"
 #include "security/Security.hpp"
 
@@ -206,12 +207,12 @@ void BasicAuth::clearUsers() {
 
 void BasicAuth::addProtectedPage(const std::string& path) {
     if (!path.empty()) {
-        _protectedPages.insert(path);
+        _protectedPages.insert(canonicalRequestPath(path));
     }
 }
 
 bool BasicAuth::removeProtectedPage(const std::string& path) {
-    auto it = _protectedPages.find(path);
+    auto it = _protectedPages.find(canonicalRequestPath(path));
     if (it != _protectedPages.end()) {
         _protectedPages.erase(it);
         return true;
@@ -220,7 +221,7 @@ bool BasicAuth::removeProtectedPage(const std::string& path) {
 }
 
 bool BasicAuth::isPageProtected(const std::string& path) const {
-    return _protectedPages.find(path) != _protectedPages.end();
+    return _protectedPages.find(canonicalRequestPath(path)) != _protectedPages.end();
 }
 
 size_t BasicAuth::protectedPageCount() const {

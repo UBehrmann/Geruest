@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "data/HTTPRequest.hpp"
 #include "data/ServerData.hpp"
@@ -23,6 +24,10 @@ class StaticFileResolver {
     static std::string getContentType(const std::string& extension);
 
     /** Mutates pathReceived (existing contract). Returns empty on blocked/unknown paths. */
+    /** Paths to check access against: the requested one and every name of the file it resolved to. */
+    [[nodiscard]] std::vector<std::string> accessPaths(const std::string& requestPath,
+                                                       const std::string& contentPath) const;
+
     std::string buildPath(std::string& pathReceived, const std::string& extension,
                           const HTTPRequest& request) const;
 

@@ -122,3 +122,32 @@ TEST(StaticFileResolver, ImageResolutionIgnoresRequestHeaders) {
 
     std::filesystem::remove_all(root);
 }
+
+TEST(StaticFileResolver, AccessPathsNameTheFileThatIsServed) {
+    ServerData sd;
+    sd.setRoot("/site/root");
+    sd.setAvailableLanguages({"en", "de"});
+    BasicAuth& auth = sd.getBasicAuth();
+    auth.setEnabled(true);
+    auth.addUser("user", "pw");
+    auth.addProtectedPage("/admin.html");
+    auth.addProtectedPage("/");
+    auth.addProtectedPage("/report.pdf");
+    auth.addProtectedPage("/photo.png");
+    StaticFileResolver resolver(sd);
+
+    const auto isProtected = [&](const std::string& request, const std::string& file) {
+        return sd.requiresBasicAuth(resolver.accessPaths(request, "/site/root" + file));
+    };
+
+    EXPECT_TRUE(isProtected("/admin/", "/html/en/admin/.html"));
+    EXPECT_TRUE(isProtected("/de/admin", "/html/de/admin.html"));
+    EXPECT_TRUE(isProtected("/index", "/html/en/index.html"));
+    EXPECT_TRUE(isProtected("/de/", "/html/de/index.html"));
+    EXPECT_TRUE(isProtected("/report.pdf", "/assets/docs/report.pdf"));
+    EXPECT_TRUE(isProtected("/en/report.pdf", "/assets/docs/report.pdf"));
+    EXPECT_TRUE(isProtected("/a/photo.png", "/assets/images/photo.png"));
+    EXPECT_TRUE(isProtected("/assets/images/photo.webp", "/assets/images/photo.webp"));
+    EXPECT_FALSE(isProtected("/public", "/html/en/public.html"));
+}
+

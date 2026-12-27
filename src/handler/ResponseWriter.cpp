@@ -274,35 +274,50 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
                                                            Handler& host) {
     char bufferToSend[HttpFraming::kBufferSize];
 
+    const std::vector<std::string> accessPaths =
+        httpRequest != nullptr ? host.fileResolver_.accessPaths(httpRequest->getPathString(), contentPath)
+                               : std::vector<std::string>{};
+
     if (contentType == "text/html" || contentType == "text/javascript" || contentType == "text/css") {
         // Plain and gzip variants are cached separately, each with its own ETag.
         const std::string plainKey = TextResponseCache::makeKey(contentType, contentPath);
         const std::string gzipKey = plainKey + "|gzip";
         const bool        wantsGzip = requestAcceptsGzip(httpRequest);
         const std::string& cacheKey = wantsGzip ? gzipKey : plainKey;
-        const std::string requestPath = httpRequest != nullptr ? httpRequest->getPathString() : std::string();
-        std::optional<std::string> mergedAssetOwnerPage;
-        if (httpRequest != nullptr && (contentType == "text/javascript" || contentType == "text/css")) {
-            mergedAssetOwnerPage = host.serverData.findMergedAssetOwnerPagePath(requestPath);
+        std::vector<std::string> authPaths = accessPaths;
+        std::optional<ResolvedPageGate> pageGate;
+        const auto findGate = [&pageGate, &host](const std::vector<std::string>& paths) {
+            for (const std::string& path : paths) {
+                if (pageGate.has_value()) {
+                    return;
+                }
+                pageGate = host.serverData.findResolvedPageGate(path);
+            }
+        };
+
+        PageAccessDenyStyle denyStyle = PageAccessDenyStyle::Redirect;
+        if (contentType == "text/html") {
+            findGate(accessPaths);
+        } else {
+            // A merged bundle inherits the access rules of the page it was built from.
+            denyStyle = PageAccessDenyStyle::Forbidden;
+            for (const std::string& path : accessPaths) {
+                const std::optional<std::string> owner = host.serverData.findMergedAssetOwnerPagePath(path);
+                if (owner.has_value()) {
+                    const std::vector<std::string> ownerPaths = host.serverData.pageAliases(*owner);
+                    findGate(ownerPaths);
+                    authPaths.insert(authPaths.end(), ownerPaths.begin(), ownerPaths.end());
+                    break;
+                }
+            }
         }
 
-        const std::optional<ResolvedPageGate> resolvedPageGate =
-            contentType == "text/html" && httpRequest != nullptr
-                ? host.serverData.findResolvedPageGate(requestPath)
-                : std::nullopt;
         const bool perRequestText =
-            httpRequest != nullptr &&
-            ((contentType == "text/html" &&
-              (host.serverData.getBasicAuth().requiresAuth(requestPath) || resolvedPageGate.has_value())) ||
-             (mergedAssetOwnerPage.has_value() && host.serverData.pageRequiresAccessControl(*mergedAssetOwnerPage)));
+            httpRequest != nullptr && (pageGate.has_value() || host.serverData.requiresBasicAuth(authPaths));
 
-        if (perRequestText && httpRequest) {
-            const std::string& accessPath = contentType == "text/html" ? requestPath : *mergedAssetOwnerPage;
-            const PageAccessDenyStyle denyStyle =
-                contentType == "text/html" ? PageAccessDenyStyle::Redirect : PageAccessDenyStyle::Forbidden;
-            if (!co_await host.enforcePageAccessAsync(*httpRequest, accessPath, denyStyle, resolvedPageGate)) {
-                co_return;
-            }
+        if (perRequestText &&
+            !co_await host.enforcePageAccessAsync(*httpRequest, authPaths, pageGate, denyStyle)) {
+            co_return;
         }
 
         if (!perRequestText) {
@@ -385,12 +400,18 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
         }
 
     } else {
+        const bool isProtected = httpRequest != nullptr && host.serverData.requiresBasicAuth(accessPaths);
+        if (isProtected && !co_await host.enforcePageAccessAsync(*httpRequest, accessPaths, std::nullopt,
+                                                                 PageAccessDenyStyle::Forbidden)) {
+            co_return;
+        }
+
 #if GERUEST_ENABLE_ASSETS
         if (contentType == "image/webp" && host.serverData.isDevMode() && host.serverData.getWebPConversion()) {
             auto cachedWebP = host.serverData.devAssetCache().getWebP(contentPath);
             if (cachedWebP && !cachedWebP->empty()) {
                 StaticCacheHeaders validators =
-                    resolveStaticCacheHeaders(host.serverData, contentType, extensionFromContentPath(contentPath), false);
+                    resolveStaticCacheHeaders(host.serverData, contentType, extensionFromContentPath(contentPath), isProtected);
                 validators.etag = makeEtagFromBody(std::string_view(
                     reinterpret_cast<const char*>(cachedWebP->data()), cachedWebP->size()));
                 if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
@@ -415,7 +436,7 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
         if (!fsErr && fileSizeRaw <= static_cast<uintmax_t>(SIZE_MAX)) {
             const size_t fileSize = static_cast<size_t>(fileSizeRaw);
             const StaticCacheHeaders validators =
-                buildFileValidators(host.serverData, contentType, contentPath, false, fileSize);
+                buildFileValidators(host.serverData, contentType, contentPath, isProtected, fileSize);
             if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
                 co_await sendNotModifiedAsync(validators, host);
                 co_return;
@@ -463,7 +484,7 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
                             auto webpData = host.serverData.devAssetCache().getWebP(contentPath);
                             if (webpData && !webpData->empty()) {
                                 StaticCacheHeaders validators = resolveStaticCacheHeaders(
-                                    host.serverData, contentType, extensionFromContentPath(contentPath), false);
+                                    host.serverData, contentType, extensionFromContentPath(contentPath), isProtected);
                                 validators.etag = makeEtagFromBody(std::string_view(
                                     reinterpret_cast<const char*>(webpData->data()), webpData->size()));
                                 if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
@@ -497,7 +518,7 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
                             const std::string origType =
                                 StaticFileResolver::getContentType(StaticFileResolver::getExtension(sourcePath));
                             const StaticCacheHeaders validators =
-                                buildFileValidators(host.serverData, origType, sourcePath, false, origSize);
+                                buildFileValidators(host.serverData, origType, sourcePath, isProtected, origSize);
                             if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
                                 co_await sendNotModifiedAsync(validators, host);
                                 co_return;
@@ -538,7 +559,7 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
         file.seekg(0, std::ios::beg);
 
         const StaticCacheHeaders validators =
-            buildFileValidators(host.serverData, contentType, contentPath, false, fileSize);
+            buildFileValidators(host.serverData, contentType, contentPath, isProtected, fileSize);
         if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
             co_await sendNotModifiedAsync(validators, host);
             file.close();

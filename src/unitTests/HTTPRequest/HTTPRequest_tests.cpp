@@ -228,3 +228,11 @@ TEST(HttpChunkedBody, OversizedChunkSizeIsNeverAccepted) {
         EXPECT_EQ(findChunkedBodyEnd(raw, headers.size()), std::string::npos) << size;
     }
 }
+
+TEST(HTTPRequestPath, RepeatedSlashesAreCollapsed) {
+    const HTTPRequest request(std::string("GET //a///b//?q=//x HTTP/1.1\r\nHost: x\r\n\r\n"), "127.0.0.1", "/tmp", nullptr);
+
+    EXPECT_EQ(request.getPathString(), "/a/b/");
+    EXPECT_EQ(request.getParam("q"), "//x");
+}
+

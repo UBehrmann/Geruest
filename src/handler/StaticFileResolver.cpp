@@ -98,8 +98,49 @@ std::string StaticFileResolver::getContentType(const std::string& extension) {
     return it != types.end() ? it->second : "application/octet-stream";
 }
 
+std::vector<std::string> StaticFileResolver::accessPaths(const std::string& requestPath,
+                                                         const std::string& contentPath) const {
+    std::vector<std::string> paths = serverData_.pageAliases(requestPath);
+    const std::string& root = serverData_.getRoot();
+    if (contentPath.rfind(root + "/", 0) != 0) {
+        return paths;
+    }
+
+    std::vector<std::string> files{contentPath.substr(root.size())};
+    // A .webp is generated from its source, so protecting the source protects it too.
+    if (files.front().ends_with(".webp")) {
+        const std::string stem = files.front().substr(0, files.front().size() - 5);
+        for (const char* sourceExtension : {".jpg", ".jpeg", ".png"}) {
+            files.push_back(stem + sourceExtension);
+        }
+    }
+
+    const auto addAliases = [this, &paths](const std::string& path) {
+        for (std::string& alias : serverData_.pageAliases(path)) {
+            paths.push_back(std::move(alias));
+        }
+    };
+    for (const std::string& file : files) {
+        if (file.starts_with("/html/")) {
+            addAliases(file.substr(5));
+        } else if (file.starts_with("/assets/")) {
+            paths.push_back(file);
+            const size_t folderEnd = file.find('/', 8);
+            if (folderEnd != std::string::npos) {
+                addAliases(file.substr(folderEnd));
+            }
+        }
+    }
+    return paths;
+}
+
 std::string StaticFileResolver::buildPath(std::string& pathReceived, const std::string& extension,
                                           const HTTPRequest& request) const {
+    // The filesystem stops at a NUL byte, so the file opened would not be the one checked.
+    if (pathReceived.find('\0') != std::string::npos) {
+        return "";
+    }
+
     if (!Security::isSafePath(serverData_.getRoot(), pathReceived)) {
         if (logError_) {
             logError_("Path traversal attempt blocked: " + pathReceived);

@@ -423,7 +423,14 @@ void HTTPRequest::parsePathAndParams(std::string_view pathWithQuery) {
         queryString = pathWithQuery.substr(qm + 1);
     }
 
-    _path = std::string(pathOnly);
+    // Collapse repeated slashes so that routes, gates and files all see the same path.
+    _path.clear();
+    _path.reserve(pathOnly.size());
+    for (const char c : pathOnly) {
+        if (c != '/' || _path.empty() || _path.back() != '/') {
+            _path.push_back(c);
+        }
+    }
     _pathParts = splitPathSegments(pathOnly);
 
     while (!queryString.empty()) {

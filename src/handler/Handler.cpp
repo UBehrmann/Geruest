@@ -75,23 +75,20 @@ boost::asio::awaitable<bool> Handler::sendSocketAsync(const char* bufferToSend, 
 }
 
 boost::asio::awaitable<bool> Handler::enforcePageAccessAsync(HTTPRequest& request,
-                                                             const std::string& pagePath,
-                                                             PageAccessDenyStyle denyStyle,
-                                                             const std::optional<ResolvedPageGate>& resolvedGate) {
-    const std::string canonPage = canonicalRequestPath(pagePath);
+                                                             const std::vector<std::string>& authPaths,
+                                                             const std::optional<ResolvedPageGate>& gate,
+                                                             PageAccessDenyStyle denyStyle) {
+    const std::string& pagePath = request.getPathString();
 
-    if (serverData.getBasicAuth().requiresAuth(canonPage)) {
-        if (!serverData.getBasicAuth().authenticate(canonPage, request.getHeader("authorization"))) {
-            const std::string header = buildAuthHeader();
-            if (!co_await sendSocketAsync(header.c_str(), header.size())) {
-                sendToLoggerError("Failed to send auth header");
-            }
-            co_return false;
+    if (serverData.requiresBasicAuth(authPaths) &&
+        !serverData.getBasicAuth().verifyCredentials(request.getHeader("authorization"))) {
+        const std::string header = buildAuthHeader();
+        if (!co_await sendSocketAsync(header.c_str(), header.size())) {
+            sendToLoggerError("Failed to send auth header");
         }
+        co_return false;
     }
 
-    const auto gate =
-        resolvedGate.has_value() ? resolvedGate : serverData.findResolvedPageGate(pagePath);
     if (!gate.has_value()) {
         co_return true;
     }
@@ -138,6 +135,11 @@ boost::asio::awaitable<bool> Handler::enforcePageAccessAsync(HTTPRequest& reques
 
 boost::asio::awaitable<std::optional<HTTPResponse>> Handler::checkRouteGateDenialAsync(
     const HTTPRequest& request) const {
+    if (serverData.requiresBasicAuth(serverData.pageAliases(request.getPathString())) &&
+        !serverData.getBasicAuth().verifyCredentials(request.getHeader("authorization"))) {
+        co_return responseUnauthorizedBasicAuth("Restricted Area", &request);
+    }
+
     const auto gate = serverData.findResolvedRouteGate(request.getPathString());
     if (!gate.has_value()) {
         co_return std::nullopt;

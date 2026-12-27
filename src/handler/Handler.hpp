@@ -19,6 +19,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 #include <string_view>
 
 #include "HttpFraming.hpp"
@@ -79,10 +80,10 @@ class Handler {
     void recordErrorLogEntry(int status, const HTTPRequest* request) const;
     void setInFlight(bool inFlight);
 
-    boost::asio::awaitable<bool> enforcePageAccessAsync(HTTPRequest& request, const std::string& pagePath,
-                                                        PageAccessDenyStyle denyStyle,
-                                                        const std::optional<ResolvedPageGate>& resolvedGate =
-                                                            std::nullopt);
+    boost::asio::awaitable<bool> enforcePageAccessAsync(HTTPRequest& request,
+                                                        const std::vector<std::string>& authPaths,
+                                                        const std::optional<ResolvedPageGate>& gate,
+                                                        PageAccessDenyStyle denyStyle);
 
     boost::asio::awaitable<std::optional<HTTPResponse>> checkRouteGateDenialAsync(
         const HTTPRequest& request) const;

@@ -13,6 +13,21 @@ server.addProtectedPage("/dashboard");
 
 All `/admin` and `/dashboard` pages now require login.
 
+## What a protected path covers
+
+Protect a page or file by the path you would link to (`/admin`, `/report.pdf`). The check applies to:
+
+- static pages, with or without `.html`, a trailing slash or a language prefix
+- the index under both names (`/` and `/index`)
+- files of every type, under their short path or their `/assets/...` path
+- the `.webp` generated from a protected `.jpg` or `.png`
+- dynamic routes and WebSocket routes
+
+Paths are matched exactly; there are no wildcards. An image must be protected by its path inside
+`assets/images`, not by a longer path that happens to resolve to it.
+
+Page gates (`addGatedPage`) cover pages and their merged bundles only, not other files.
+
 ## API
 
 ```cpp

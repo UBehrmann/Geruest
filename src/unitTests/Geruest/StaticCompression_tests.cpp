@@ -184,7 +184,15 @@ class StaticCompressionTest : public ::testing::Test {
         std::filesystem::create_directories(root_ / "html/members");
         std::ofstream(root_ / "html/members/list.html") << "<html><body>members only</body></html>";
 
+        std::filesystem::create_directories(root_ / "assets/docs");
+        std::ofstream(root_ / "assets/docs/report.txt") << "report";
+
         server_.addRoot(root_.string());
+        server_.setBasicAuth(true);
+        server_.addBasicAuthUser("user", "pw");
+        server_.addProtectedPage("/report.txt");
+        server_.addProtectedPage("/api/admin");
+        server_.addRoute("/api/admin", [](const HTTPRequest&) { return HTTPResponse("200 OK"); });
         server_.addGatedPage("/members/*", [](const HTTPRequest&) { return false; });
         server_.addGatedPage("/account", [](const HTTPRequest&) { return false; }, "/login");
         server_.setAvailableLanguages({"en"});  // builds "/" from the template and its components
@@ -285,4 +293,14 @@ TEST_F(StaticCompressionTest, GatedPageWithoutRedirectLooksMissing) {
     EXPECT_EQ(denied.rfind("HTTP/1.1 404", 0), 0u) << denied;
     EXPECT_EQ(denied, missing);
     EXPECT_EQ(httpGet(port_, "/account").rfind("HTTP/1.1 302", 0), 0u);
+}
+
+TEST_F(StaticCompressionTest, BasicAuthCoversFilesAndRoutes) {
+    const std::string credentials = "Authorization: Basic dXNlcjpwdw==\r\n";  // user:pw
+
+    for (const char* path : {"/report.txt", "/api/admin"}) {
+        EXPECT_EQ(httpGet(port_, path).rfind("HTTP/1.1 401", 0), 0u) << path;
+        EXPECT_EQ(httpGet(port_, path, credentials).rfind("HTTP/1.1 200", 0), 0u) << path;
+    }
+    EXPECT_EQ(headerValue(httpGet(port_, "/report.txt", credentials), "Cache-Control"), "private, no-cache");
 }

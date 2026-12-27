@@ -3,6 +3,7 @@
  * @brief ServerData facade helpers and merged-asset owner lookup.
  */
 
+#include <cctype>
 #include "ServerData.hpp"
 
 #include "SiteRevision.hpp"
@@ -141,6 +142,43 @@ std::optional<AsyncPageGateRule> ServerData::findMatchingAsyncPageGate(const std
 
 std::optional<ResolvedPageGate> ServerData::findResolvedPageGate(const std::string& path) const {
     return _gates.findResolvedPageGate(path);
+}
+
+std::vector<std::string> ServerData::pageAliases(const std::string& path) const {
+    const auto& languages = getAvailableLanguages();
+    const auto isLetter = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
+
+    std::vector<std::string> aliases{canonicalRequestPath(path)};
+    // Without configured languages, HtmlBuilder treats any two letters as a language.
+    while (true) {
+        const std::string& last = aliases.back();
+        if (last.size() < 3 || last[0] != '/' || !isLetter(last[1]) || !isLetter(last[2]) ||
+            (last.size() > 3 && last[3] != '/') ||
+            (!languages.empty() &&
+             std::find(languages.begin(), languages.end(), last.substr(1, 2)) == languages.end())) {
+            break;
+        }
+        std::string stripped = last.size() == 3 ? "/" : last.substr(3);
+        aliases.push_back(std::move(stripped));
+    }
+
+    const size_t count = aliases.size();
+    for (size_t i = 0; i < count; ++i) {
+        const std::string alias = aliases[i];
+        if (alias == "/") {
+            aliases.emplace_back("/index");
+        } else if (alias == "/index") {
+            aliases.emplace_back("/");
+        } else if (alias.size() == 9 && alias.compare(3, 6, "/index") == 0) {
+            aliases.push_back(alias.substr(0, 3));
+        }
+    }
+    return aliases;
+}
+
+bool ServerData::requiresBasicAuth(const std::vector<std::string>& paths) const {
+    return std::any_of(paths.begin(), paths.end(),
+                       [this](const std::string& path) { return _basicAuth.requiresAuth(path); });
 }
 
 std::string ServerData::resolvePageGateRedirect(const std::string& redirectTo,

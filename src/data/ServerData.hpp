@@ -86,6 +86,14 @@ class ServerData {
     std::optional<PageGateRule> findMatchingPageGate(const std::string& path) const;
     std::optional<AsyncPageGateRule> findMatchingAsyncPageGate(const std::string& path) const;
     std::optional<ResolvedPageGate> findResolvedPageGate(const std::string& path) const;
+    /**
+     * Every spelling under which the same page can be requested: canonical form, without
+     * language prefixes, and both names of an index page.
+     */
+    std::vector<std::string> pageAliases(const std::string& path) const;
+    /** True if Basic Auth protects any of these paths. */
+    bool requiresBasicAuth(const std::vector<std::string>& paths) const;
+
     std::string resolvePageGateRedirect(const std::string& redirectTo, const std::string& requestPath) const;
     bool pageRequiresAccessControl(const std::string& pagePath) const;
     std::optional<std::string> findMergedAssetOwnerPagePath(const std::string& assetRequestPath) const;
