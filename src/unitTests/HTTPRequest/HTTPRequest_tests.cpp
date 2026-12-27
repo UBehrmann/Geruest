@@ -217,3 +217,14 @@ TEST(HTTPRequestTest, FindChunkedBodyEndOneChunk) {
     const size_t end = findChunkedBodyEnd(raw, split->headerSectionEnd);
     EXPECT_EQ(end, raw.size());
 }
+
+TEST(HttpChunkedBody, OversizedChunkSizeIsNeverAccepted) {
+    for (unsigned long long back = 0; back <= 40; ++back) {
+        char size[32];
+        std::snprintf(size, sizeof(size), "%llx", ~0ULL - back);
+        const std::string headers = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+        const std::string raw = headers + size + "\r\nabc\r\n0\r\n\r\n";
+
+        EXPECT_EQ(findChunkedBodyEnd(raw, headers.size()), std::string::npos) << size;
+    }
+}

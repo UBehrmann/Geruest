@@ -237,6 +237,11 @@ size_t findChunkedBodyEnd(const std::string& raw, size_t bodyStart) {
             return trailerEnd + 4;
         }
 
+        // Bound the size before adding to it: a huge value would wrap around and move pos backwards.
+        if (chunkSize > raw.size() - pos) {
+            return std::string::npos;
+        }
+
         const size_t chunkDataEnd = pos + static_cast<size_t>(chunkSize);
         if (chunkDataEnd + 2 > raw.size()) {
             return std::string::npos;
