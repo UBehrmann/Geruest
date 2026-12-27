@@ -27,6 +27,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace geruest {
@@ -99,6 +100,13 @@ class Security {
      * @endcode
      */
     static std::string escapeSql(const std::string& input);
+
+    /**
+     * Compare two secrets (tokens, password hashes) without stopping at the
+     * first differing byte, so timing does not reveal how much of them match.
+     * A length mismatch is not hidden.
+     */
+    static bool constantTimeEquals(std::string_view a, std::string_view b);
 
     /**
      * Verify that a resolved filesystem path stays inside a trusted root.

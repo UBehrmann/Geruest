@@ -348,3 +348,11 @@ TEST_F(PathSecurityTest, EmptyRequestPathCombines) {
     const std::string result = Security::safeCombinePath(rootNative_, "");
     EXPECT_EQ(result, rootNative_);
 }
+
+TEST(SecurityConstantTimeEquals, MatchesOnlyIdenticalStrings) {
+    EXPECT_TRUE(Security::constantTimeEquals("", ""));
+    EXPECT_TRUE(Security::constantTimeEquals("secret", "secret"));
+    EXPECT_FALSE(Security::constantTimeEquals("secret", "secreT"));
+    EXPECT_FALSE(Security::constantTimeEquals("secret", "secret1"));
+    EXPECT_FALSE(Security::constantTimeEquals("secret", ""));
+}

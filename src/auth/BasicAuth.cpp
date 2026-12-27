@@ -9,6 +9,7 @@
 
 #include "auth/BasicAuth.hpp"
 #include "security/Base64.hpp"
+#include "security/Security.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -237,14 +238,13 @@ bool BasicAuth::verifyCredentials(const std::string& authHeader) const {
         return false;
     }
     
-    // Find user in credentials map
-    auto it = _users.find(username);
-    if (it == _users.end()) {
-        return false;
-    }
-    
-    // Hash the provided password and compare with stored hash
-    return it->second == sha256Hash(password);
+    // Hash before looking at the lookup result, and compare against a stand-in for unknown
+    // users, so timing reveals neither which usernames exist nor how much of a hash matched.
+    const std::string hash = sha256Hash(password);
+    const auto it = _users.find(username);
+    const bool known = it != _users.end();
+    const bool matches = Security::constantTimeEquals(known ? it->second : std::string(hash.size(), '\0'), hash);
+    return known && matches;
 }
 
 bool BasicAuth::requiresAuth(const std::string& path) const {

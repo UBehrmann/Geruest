@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "geruest/Version.hpp"
+#include "security/Security.hpp"
 
 namespace geruest {
 
@@ -286,15 +287,6 @@ ProcessInfo collectProcessInfo() {
     return info;
 }
 
-bool constantTimeEquals(std::string_view a, std::string_view b) {
-    unsigned char diff = a.size() == b.size() ? 0 : 1;
-    const size_t n = std::min(a.size(), b.size());
-    for (size_t i = 0; i < n; ++i) {
-        diff |= static_cast<unsigned char>(a[i] ^ b[i]);
-    }
-    return diff == 0;
-}
-
 struct Health {
     int level = 0;  // 0 ok, 1 degraded, 2 overloaded
     std::vector<std::string> reasons;
@@ -474,8 +466,8 @@ std::optional<HTTPResponse> Geruest::checkStatusAccess(const HTTPRequest& req) c
     }
     const std::string expected   = "Bearer " + _statusToken;
     const std::string queryToken = req.getParam("token");
-    const bool validHeader = constantTimeEquals(req.getHeader("authorization"), expected);
-    const bool validQuery  = !queryToken.empty() && constantTimeEquals(queryToken, _statusToken);
+    const bool validHeader = Security::constantTimeEquals(req.getHeader("authorization"), expected);
+    const bool validQuery  = !queryToken.empty() && Security::constantTimeEquals(queryToken, _statusToken);
     if (validHeader || validQuery) {
         return std::nullopt;
     }

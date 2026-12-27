@@ -180,6 +180,17 @@ std::string Security::buildQuery(const std::string& queryTemplate,
     return result;
 }
 
+// ─── Secret comparison ──────────────────────────────────────────────────────
+
+bool Security::constantTimeEquals(std::string_view a, std::string_view b) {
+    unsigned char diff = a.size() == b.size() ? 0 : 1;
+    const size_t n = std::min(a.size(), b.size());
+    for (size_t i = 0; i < n; ++i) {
+        diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+    }
+    return diff == 0;
+}
+
 // ─── Path traversal protection ──────────────────────────────────────────────
 
 bool Security::isSafePath(const std::string& root, const std::string& requestPath) {
