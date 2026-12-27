@@ -6,6 +6,7 @@
 #ifndef GERUEST_WEBSOCKET_HPP
 #define GERUEST_WEBSOCKET_HPP
 
+#include "server/SocketDeadline.hpp"
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <atomic>
@@ -103,6 +104,7 @@ class WebSocketConnection {
     };
 
     tcp_socket&                    _socket;
+    SocketDeadline                 _readDeadline;
     std::shared_ptr<WriteChain>    _writeChain;
     std::string                                    _clientIp;
     std::string                                    _selectedSubprotocol;

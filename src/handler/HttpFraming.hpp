@@ -16,6 +16,9 @@
 #include <string>
 #include <string_view>
 
+#include "data/ServerTypes.hpp"
+#include "server/SocketDeadline.hpp"
+
 namespace geruest {
 
 class ResponseWriter;
@@ -37,7 +40,8 @@ class HttpFraming {
     using ErrorLogFn = std::function<void(const std::string&)>;
     using WarnLogFn = std::function<void(const std::string&)>;
 
-    HttpFraming(boost::asio::ip::tcp::socket& socket, ErrorLogFn logError, WarnLogFn logWarning);
+    HttpFraming(boost::asio::ip::tcp::socket& socket, const HttpTimeouts& timeouts, ErrorLogFn logError,
+                WarnLogFn logWarning);
 
     unsigned int messageCount() const { return messageCount_; }
 
@@ -51,6 +55,8 @@ class HttpFraming {
     boost::asio::awaitable<bool> discardFromSocketAsync(size_t byteCount);
 
     boost::asio::ip::tcp::socket& socket_;
+    const HttpTimeouts           timeouts_;
+    SocketDeadline               deadline_;
     ErrorLogFn                   logError_;
     WarnLogFn                    logWarning_;
 

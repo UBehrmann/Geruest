@@ -134,6 +134,8 @@ class ServerData {
     void setWebPQuality(float quality);
     float getWebPQuality() const { return _webpQuality; }
 
+    HttpTimeouts&       getHttpTimeouts() { return _httpTimeouts; }
+    const HttpTimeouts& getHttpTimeouts() const { return _httpTimeouts; }
     void setMaxRequestsPerConnection(size_t value) { _maxRequestsPerConnection = value; }
     size_t getMaxRequestsPerConnection() const { return _maxRequestsPerConnection; }
 
@@ -237,6 +239,7 @@ class ServerData {
     bool _webpConversion = false;
     float _webpQuality = 75.0f;
     size_t _maxRequestsPerConnection = 1000;
+    HttpTimeouts _httpTimeouts;
     size_t _textResponseCacheMaxEntryBytes = 512 * 1024;
     size_t _textResponseCacheMaxTotalBytes = 32 * 1024 * 1024;
     int _staticCacheMaxAge = 31536000;

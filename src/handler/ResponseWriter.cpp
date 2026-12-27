@@ -74,7 +74,8 @@ StaticCacheHeaders buildFileValidators(const ServerData& serverData, const std::
 
 }  // namespace
 
-ResponseWriter::ResponseWriter(boost::asio::ip::tcp::socket& socket) : socket_(socket) {}
+ResponseWriter::ResponseWriter(boost::asio::ip::tcp::socket& socket, std::chrono::seconds writeTimeout)
+    : socket_(socket), writeTimeout_(writeTimeout), deadline_(socket) {}
 
 boost::asio::awaitable<bool> ResponseWriter::sendSocketAsync(const char* bufferToSend, size_t size) {
     // Every response starts with "HTTP/1.x NNN"; 1xx (100 Continue, 101 Switching) is not a final status.
@@ -91,9 +92,12 @@ boost::asio::awaitable<bool> ResponseWriter::sendSocketAsync(const char* bufferT
     while (startPos < size) {
         const size_t chunkSize = std::min(HttpFraming::kBufferSize, size - startPos);
         try {
+            deadline_.arm(writeTimeout_);
             co_await boost::asio::async_write(socket_, boost::asio::buffer(bufferToSend + startPos, chunkSize),
                                               boost::asio::use_awaitable);
+            deadline_.disarm();
         } catch (const boost::system::system_error&) {
+            deadline_.disarm();
             outcome_.writeFailed = true;
             co_return false;
         }
@@ -143,9 +147,12 @@ boost::asio::awaitable<bool> ResponseWriter::sendFileBodyZeroCopyAsync(const std
 
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
             try {
+                deadline_.arm(writeTimeout_);
                 co_await socket_.async_wait(boost::asio::ip::tcp::socket::wait_write, boost::asio::use_awaitable);
+                deadline_.disarm();
                 continue;
             } catch (const boost::system::system_error&) {
+                deadline_.disarm();
                 ::close(fileFd);
                 outcome_.writeFailed = true;
                 co_return false;

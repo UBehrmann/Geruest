@@ -127,6 +127,34 @@ void Geruest::loadConfig(const std::string& envFilePath) {
         }
     }
 
+    // HTTP timeouts in seconds (0 = disabled)
+    if (!_configFlags.httpIdleTimeoutSet) {
+        const int currentValue = static_cast<int>(serverData.getHttpTimeouts().idle.count());
+        const int configValue = std::max(ConfigLoader::getInt("HTTP_IDLE_TIMEOUT", currentValue), 0);
+        if (configValue != currentValue) {
+            serverData.getHttpTimeouts().idle = std::chrono::seconds(configValue);
+            sendToLogger("HTTP_IDLE_TIMEOUT loaded from config: " + std::to_string(configValue));
+        }
+    }
+
+    if (!_configFlags.httpRequestTimeoutSet) {
+        const int currentValue = static_cast<int>(serverData.getHttpTimeouts().request.count());
+        const int configValue = std::max(ConfigLoader::getInt("HTTP_REQUEST_TIMEOUT", currentValue), 0);
+        if (configValue != currentValue) {
+            serverData.getHttpTimeouts().request = std::chrono::seconds(configValue);
+            sendToLogger("HTTP_REQUEST_TIMEOUT loaded from config: " + std::to_string(configValue));
+        }
+    }
+
+    if (!_configFlags.httpWriteTimeoutSet) {
+        const int currentValue = static_cast<int>(serverData.getHttpTimeouts().write.count());
+        const int configValue = std::max(ConfigLoader::getInt("HTTP_WRITE_TIMEOUT", currentValue), 0);
+        if (configValue != currentValue) {
+            serverData.getHttpTimeouts().write = std::chrono::seconds(configValue);
+            sendToLogger("HTTP_WRITE_TIMEOUT loaded from config: " + std::to_string(configValue));
+        }
+    }
+
     // ERROR_LOG_CAPACITY (0 = disabled)
     if (!_configFlags.errorLogCapacitySet) {
         const size_t currentValue = serverData.metrics().getErrorLogCapacity();

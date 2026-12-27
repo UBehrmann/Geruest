@@ -411,6 +411,13 @@ class Geruest {
      */
     void setMaxRequestsPerConnection(size_t count);
 
+    /** Close connections that wait this long for their next request (default 30 s, 0 = never). */
+    void setHttpIdleTimeout(int seconds);
+    /** Time a client has to send a complete request (default 60 s, 0 = unlimited). */
+    void setHttpRequestTimeout(int seconds);
+    /** Close connections whose client stops reading for this long (default 60 s, 0 = never). */
+    void setHttpWriteTimeout(int seconds);
+
     /**
      * @brief Max size in bytes of one cached serialized text response (html/js/css). Default 524288 (512 KiB).
      * @param bytes 0 disables caching new entries.
@@ -742,6 +749,9 @@ class Geruest {
         bool workerThreadsSet = false;
         bool maxQueueSizeSet = false;
         bool maxRequestsPerConnectionSet = false;
+        bool httpIdleTimeoutSet = false;
+        bool httpRequestTimeoutSet = false;
+        bool httpWriteTimeoutSet = false;
         bool errorLogCapacitySet = false;
         bool textResponseCacheMaxEntryBytesSet = false;
         bool textResponseCacheMaxTotalBytesSet = false;

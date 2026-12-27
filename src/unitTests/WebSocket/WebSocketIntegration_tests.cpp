@@ -649,3 +649,36 @@ TEST(WebSocketIntegration, NormalHttpStillWorks) {
 
     close(fd);
 }
+
+TEST(WebSocketIntegration, SilentClientIsClosedAfterIdleTimeout) {
+    Geruest server;
+    server.setWebSocketIdleTimeout(1);
+    server.addRouteWebSocket("/idle", [](WebSocketConnection& ws, const HTTPRequest&) -> boost::asio::awaitable<void> {
+        co_await ws.recv();
+    });
+
+    ScopedBackgroundServer bg;
+    bg.launch(server);
+    const int fd = connectTo(bg.listenPort());
+    ASSERT_GE(fd, 0);
+
+    const std::string handshake =
+        "GET /idle HTTP/1.1\r\n"
+        "Host: localhost\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        "Sec-WebSocket-Version: 13\r\n"
+        "\r\n";
+    ASSERT_TRUE(sendAll(fd, handshake.data(), handshake.size()));
+
+    const auto start = std::chrono::steady_clock::now();
+    char buffer[512];
+    ssize_t n = 0;
+    while ((n = ::recv(fd, buffer, sizeof(buffer), 0)) > 0) {
+    }
+    EXPECT_EQ(n, 0);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(4));
+    close(fd);
+}
+

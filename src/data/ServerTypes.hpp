@@ -7,6 +7,7 @@
 #define GERUEST_SERVERTYPES_HPP
 
 #include <boost/asio/awaitable.hpp>
+#include <chrono>
 #include <functional>
 #include <string>
 
@@ -79,6 +80,16 @@ inline std::string canonicalRequestPath(std::string path) {
     }
     return path;
 }
+
+/** How long a client may take; zero disables a limit. */
+struct HttpTimeouts {
+    /** Waiting for the next request on a connection. */
+    std::chrono::seconds idle{30};
+    /** From the first byte of a request until all of it has arrived. */
+    std::chrono::seconds request{60};
+    /** A write that makes no progress because the client is not reading. */
+    std::chrono::seconds write{60};
+};
 
 }  // namespace geruest
 

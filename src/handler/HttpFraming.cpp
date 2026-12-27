@@ -56,8 +56,9 @@ namespace {
 
 namespace geruest {
 
-HttpFraming::HttpFraming(boost::asio::ip::tcp::socket& socket, ErrorLogFn logError, WarnLogFn logWarning)
-    : socket_(socket), logError_(std::move(logError)), logWarning_(std::move(logWarning)),
+HttpFraming::HttpFraming(boost::asio::ip::tcp::socket& socket, const HttpTimeouts& timeouts, ErrorLogFn logError,
+                         WarnLogFn logWarning)
+    : socket_(socket), timeouts_(timeouts), deadline_(socket), logError_(std::move(logError)), logWarning_(std::move(logWarning)),
       buffer_(std::make_unique<char[]>(kBufferSize)) {}
 
 boost::asio::awaitable<bool> HttpFraming::readSocketAsync(char* bufferToUse, size_t size, std::string_view phase) {
@@ -71,7 +72,8 @@ boost::asio::awaitable<bool> HttpFraming::readSocketAsync(char* bufferToUse, siz
             co_await socket_.async_read_some(boost::asio::buffer(bufferToUse, size), boost::asio::use_awaitable);
         bufferLength_ = static_cast<std::int64_t>(n);
     } catch (const boost::system::system_error& e) {
-        if (!isExpectedKeepAliveTeardown(e.code(), phase)) {
+        const bool idleExpired = deadline_.expired() && phase == "waiting_for_request";
+        if (!idleExpired && !isExpectedKeepAliveTeardown(e.code(), phase)) {
             std::ostringstream oss;
             oss << "Error reading from socket";
             if (!phase.empty()) {
@@ -80,7 +82,9 @@ boost::asio::awaitable<bool> HttpFraming::readSocketAsync(char* bufferToUse, siz
             oss << " connection_req=" << messageCount_;
             oss << " socket_open=" << (socket_.is_open() ? "yes" : "no");
             oss << " error=[" << e.code().category().name() << ':' << e.code().value() << "] " << e.code().message();
-            if (const char* hint = socketReadFailureHint(e.code(), phase, messageCount_)) {
+            if (deadline_.expired()) {
+                oss << " hint=client took too long, connection closed";
+            } else if (const char* hint = socketReadFailureHint(e.code(), phase, messageCount_)) {
                 oss << " hint=" << hint;
             }
             logWarning_(oss.str());
@@ -122,10 +126,16 @@ boost::asio::awaitable<FramedRequest> HttpFraming::readNextRequestAsync(Response
     }
 
     ++messageCount_;
+    struct Disarm {
+        SocketDeadline& deadline;
+        ~Disarm() { deadline.disarm(); }
+    } disarm{deadline_};
+
     std::string raw = std::move(pendingRequestData_);
     pendingRequestData_.clear();
 
     if (raw.empty()) {
+        deadline_.arm(timeouts_.idle);
         if (!co_await readSocketAsync("waiting_for_request")) {
             result.outcome = FramingOutcome::Stop;
             co_return result;
@@ -137,6 +147,9 @@ boost::asio::awaitable<FramedRequest> HttpFraming::readNextRequestAsync(Response
         }
         raw.assign(buffer_.get(), static_cast<size_t>(bufferLength_));
     }
+
+    // One deadline for the whole request, so that sending it byte by byte does not extend it.
+    deadline_.arm(timeouts_.request);
 
     while (!splitHttpHeaders(raw).has_value()) {
         if (raw.size() >= kMaxHttpHeaderBytes) {

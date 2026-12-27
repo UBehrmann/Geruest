@@ -198,6 +198,8 @@ class StaticCompressionTest : public ::testing::Test {
         server_.setAvailableLanguages({"en"});  // builds "/" from the template and its components
         server_.setPort(0);
         server_.setWorkerThreadCount(2);
+        server_.setHttpIdleTimeout(1);
+        server_.setHttpRequestTimeout(1);
         server_.setStatusPersistencePath((root_ / "metrics.json").string());
         ASSERT_TRUE(server_.init());
         port_   = server_.getListenPort();
@@ -303,4 +305,16 @@ TEST_F(StaticCompressionTest, BasicAuthCoversFilesAndRoutes) {
         EXPECT_EQ(httpGet(port_, path, credentials).rfind("HTTP/1.1 200", 0), 0u) << path;
     }
     EXPECT_EQ(headerValue(httpGet(port_, "/report.txt", credentials), "Cache-Control"), "private, no-cache");
+}
+
+TEST_F(StaticCompressionTest, ConnectionsThatSendNoCompleteRequestAreClosed) {
+    for (const std::string& sent : {std::string(), std::string("GET / HTTP/1.1\r\nHost: x\r\n")}) {
+        const int fd = connectTo(port_);
+        ASSERT_GE(fd, 0);
+        ASSERT_TRUE(sendAll(fd, sent.data(), sent.size()));
+
+        char byte = 0;
+        EXPECT_EQ(::recv(fd, &byte, 1, 0), 0) << sent;  // closed by the server, not by our own 5 s limit
+        close(fd);
+    }
 }

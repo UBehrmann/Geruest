@@ -397,6 +397,33 @@ void Geruest::setMaxRequestsPerConnection(size_t count) {
     }
 }
 
+void Geruest::setHttpIdleTimeout(int seconds) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change HTTP timeouts while server is running");
+        return;
+    }
+    serverData.getHttpTimeouts().idle = std::chrono::seconds(std::max(seconds, 0));
+    _configFlags.httpIdleTimeoutSet = true;
+}
+
+void Geruest::setHttpRequestTimeout(int seconds) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change HTTP timeouts while server is running");
+        return;
+    }
+    serverData.getHttpTimeouts().request = std::chrono::seconds(std::max(seconds, 0));
+    _configFlags.httpRequestTimeoutSet = true;
+}
+
+void Geruest::setHttpWriteTimeout(int seconds) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change HTTP timeouts while server is running");
+        return;
+    }
+    serverData.getHttpTimeouts().write = std::chrono::seconds(std::max(seconds, 0));
+    _configFlags.httpWriteTimeoutSet = true;
+}
+
 void Geruest::setTextResponseCacheMaxEntryBytes(size_t bytes) {
     if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
         sendToLoggerError("Cannot change text response cache limits while server is running");

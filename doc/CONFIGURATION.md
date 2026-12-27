@@ -41,6 +41,9 @@ WORKER_THREADS=16
 MAX_QUEUE_SIZE=500
 # Keep-alive request cap per connection (0 = unlimited)
 MAX_REQUESTS_PER_CONNECTION=1000
+HTTP_IDLE_TIMEOUT=30
+HTTP_REQUEST_TIMEOUT=60
+HTTP_WRITE_TIMEOUT=60
 # Entries kept for /status/errors (0 = disabled, max 1000000)
 ERROR_LOG_CAPACITY=1000
 LOG_LEVEL=error
@@ -157,6 +160,8 @@ If the selected backend is not compiled in (`GERUEST_HAS_LIBPQ=0` or `GERUEST_HA
 ### Server Configuration
 
 **`HOSTNAME`** is the public hostname for URLs and logging (not used for binding). **`BIND_ADDRESS`** is the listen address passed to `init()` (`0.0.0.0` = all IPv4 interfaces, `127.0.0.1` = loopback only). **`WORKER_THREADS`** controls how many threads (in addition to the thread that called `start()`) run **`boost::asio::io_context::run()`** for async I/O. **`MAX_QUEUE_SIZE`** is the **maximum number of concurrent client TCP sessions** the process will serve; extra connections are closed and appear in [`/status`](STATUS.md) as `queue.rejections_total`. The JSON field `queue.current_size` is the current active session count. **`MAX_REQUESTS_PER_CONNECTION`** controls how many HTTP requests one keep-alive connection can serve before it is closed (`0` means unlimited, default `1000`).
+
+**`HTTP_IDLE_TIMEOUT`** (default `30`) closes a connection that waits this long for its next request. **`HTTP_REQUEST_TIMEOUT`** (default `60`) is the time a client has to send a complete request, headers and body; raise it if large uploads arrive over slow links. **`HTTP_WRITE_TIMEOUT`** (default `60`) closes a connection whose client stops reading. All are in seconds, `0` disables them, and the setters are `setHttpIdleTimeout`, `setHttpRequestTimeout` and `setHttpWriteTimeout`.
 
 ```cpp
 using namespace geruest;

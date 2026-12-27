@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "data/HTTPRequest.hpp"
+#include "server/SocketDeadline.hpp"
 
 namespace geruest {
 
@@ -22,7 +23,7 @@ class Handler;
 
 class ResponseWriter {
    public:
-    explicit ResponseWriter(boost::asio::ip::tcp::socket& socket);
+    ResponseWriter(boost::asio::ip::tcp::socket& socket, std::chrono::seconds writeTimeout);
 
     boost::asio::awaitable<bool> sendSocketAsync(const char* bufferToSend, size_t size);
     boost::asio::awaitable<bool> sendFileBodyZeroCopyAsync(const std::string& contentPath, size_t fileSize);
@@ -56,6 +57,8 @@ class ResponseWriter {
 
    private:
     boost::asio::ip::tcp::socket& socket_;
+    const std::chrono::seconds    writeTimeout_;
+    SocketDeadline                deadline_;
     std::string                   responseScratch_;
     Outcome                       outcome_;
 };

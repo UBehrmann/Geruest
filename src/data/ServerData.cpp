@@ -35,6 +35,7 @@ ServerData::ServerData(const ServerData& other)
       _webpConversion(other._webpConversion),
       _webpQuality(other._webpQuality),
       _maxRequestsPerConnection(other._maxRequestsPerConnection),
+      _httpTimeouts(other._httpTimeouts),
       _textResponseCacheMaxEntryBytes(other._textResponseCacheMaxEntryBytes),
       _textResponseCacheMaxTotalBytes(other._textResponseCacheMaxTotalBytes),
       _staticCacheMaxAge(other._staticCacheMaxAge),
@@ -63,6 +64,7 @@ ServerData& ServerData::operator=(const ServerData& other) {
         _webpConversion = other._webpConversion;
         _webpQuality = other._webpQuality;
         _maxRequestsPerConnection = other._maxRequestsPerConnection;
+        _httpTimeouts = other._httpTimeouts;
         _textResponseCacheMaxEntryBytes = other._textResponseCacheMaxEntryBytes;
         _textResponseCacheMaxTotalBytes = other._textResponseCacheMaxTotalBytes;
         _staticCacheMaxAge = other._staticCacheMaxAge;

@@ -63,7 +63,7 @@ Gate lookup uses the same path rules as HTTP route gates (exact/wildcard, longes
 ```cpp
 server.setWebSocketMaxMessageBytes(16 * 1024 * 1024);  // default 16 MiB
 server.setWebSocketMaxFrameBytes(4 * 1024 * 1024);     // default 4 MiB
-server.setWebSocketIdleTimeout(0);                     // 0 = disabled
+server.setWebSocketIdleTimeout(0);                     // seconds without a frame from the client; 0 = disabled
 server.setWebSocketPingInterval(0);                    // 0 = no server auto-ping
 server.addWebSocketSubprotocol("chat");                // optional negotiation
 ```

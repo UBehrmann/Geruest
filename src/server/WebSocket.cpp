@@ -508,6 +508,7 @@ boost::asio::awaitable<void> WebSocketConnection::WriteChain::write(std::vector<
 WebSocketConnection::WebSocketConnection(tcp_socket& sock, std::string clientIp,
                                          std::string selectedSubprotocol, WebSocketLimits limits)
     : _socket(sock)
+    , _readDeadline(sock)
     , _writeChain(std::make_shared<WriteChain>(sock))
     , _clientIp(std::move(clientIp))
     , _selectedSubprotocol(std::move(selectedSubprotocol))
@@ -611,8 +612,21 @@ boost::asio::awaitable<WSMessage> WebSocketConnection::readMessage() {
     bool                 started       = false;
 
     while (_open) {
+        _readDeadline.arm(_limits.idleTimeout);
         uint8_t header[2];
-        co_await boost::asio::async_read(_socket, boost::asio::buffer(header, 2), boost::asio::use_awaitable);
+        bool idle = false;
+        try {
+            co_await boost::asio::async_read(_socket, boost::asio::buffer(header, 2), boost::asio::use_awaitable);
+        } catch (const boost::system::system_error&) {
+            if (!_readDeadline.expired()) {
+                throw;
+            }
+            idle = true;
+        }
+        if (idle) {
+            markClosed(1001, "idle timeout");
+            co_return WSMessage::makeClose(_closeCode, _closeReason);
+        }
 
         const bool fin  = (header[0] & 0x80) != 0;
         const auto op   = static_cast<WSOpcode>(header[0] & 0x0F);
@@ -650,6 +664,8 @@ boost::asio::awaitable<WSMessage> WebSocketConnection::readMessage() {
             co_await boost::asio::async_read(_socket, boost::asio::buffer(payload), boost::asio::use_awaitable);
             unmaskPayload(payload, maskKey);
         }
+
+        _readDeadline.disarm();
 
         if (isControlOpcode(op) && !fin) {
             co_await protocolError(1002, "fragmented control");
