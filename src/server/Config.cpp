@@ -127,6 +127,17 @@ void Geruest::loadConfig(const std::string& envFilePath) {
         }
     }
 
+    // ERROR_LOG_CAPACITY (0 = disabled)
+    if (!_configFlags.errorLogCapacitySet) {
+        const size_t currentValue = serverData.metrics().getErrorLogCapacity();
+        const size_t configValue = ConfigLoader::getSizeT("ERROR_LOG_CAPACITY", currentValue);
+        if (configValue != currentValue) {
+            serverData.metrics().setErrorLogCapacity(configValue);
+            sendToLogger("ERROR_LOG_CAPACITY loaded from config: " +
+                         std::to_string(serverData.metrics().getErrorLogCapacity()));
+        }
+    }
+
     // TEXT_RESPONSE_CACHE_MAX_ENTRY_BYTES (0 = do not cache new entries; ignored in dev mode)
     if (!_configFlags.textResponseCacheMaxEntryBytesSet && !serverData.isDevMode()) {
         const size_t currentValue = serverData.getTextResponseCacheMaxEntryBytes();
@@ -144,6 +155,32 @@ void Geruest::loadConfig(const std::string& envFilePath) {
         if (configValue != currentValue) {
             serverData.setTextResponseCacheMaxTotalBytes(configValue);
             sendToLogger("TEXT_RESPONSE_CACHE_MAX_TOTAL_BYTES loaded from config: " + std::to_string(configValue));
+        }
+    }
+
+    if (!_configFlags.staticCacheMaxAgeSet) {
+        const int currentValue = serverData.getStaticCacheMaxAge();
+        const int configValue = ConfigLoader::getInt("STATIC_CACHE_MAX_AGE", currentValue);
+        if (configValue != currentValue) {
+            serverData.setStaticCacheMaxAge(configValue);
+            sendToLogger("STATIC_CACHE_MAX_AGE loaded from config: " + std::to_string(configValue));
+        }
+    }
+
+    if (!_configFlags.staticHtmlCacheMaxAgeSet) {
+        const int currentValue = serverData.getStaticHtmlCacheMaxAge();
+        const int configValue = ConfigLoader::getInt("STATIC_HTML_CACHE_MAX_AGE", currentValue);
+        if (configValue != currentValue) {
+            serverData.setStaticHtmlCacheMaxAge(configValue);
+            sendToLogger("STATIC_HTML_CACHE_MAX_AGE loaded from config: " + std::to_string(configValue));
+        }
+    }
+
+    if (!_configFlags.cacheBustTokenSet) {
+        const std::string configToken = ConfigLoader::get("CACHE_BUST_TOKEN", "");
+        if (!configToken.empty()) {
+            serverData.setCacheBustToken(configToken);
+            sendToLogger("CACHE_BUST_TOKEN loaded from config");
         }
     }
     

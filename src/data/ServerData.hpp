@@ -63,9 +63,6 @@ using LogSink = std::function<void(LogLevel level, std::string_view message, std
 
 class ServerData {
    public:
-    using WindowMetrics = ServerMetrics::WindowMetrics;
-    using LatencyStats = ServerMetrics::LatencyStats;
-
     ServerData();
     ServerData(const ServerData& other);
     ServerData& operator=(const ServerData& other);
@@ -137,6 +134,16 @@ class ServerData {
     void setTextResponseCacheMaxTotalBytes(size_t bytes) { _textResponseCacheMaxTotalBytes = bytes; }
     size_t getTextResponseCacheMaxTotalBytes() const { return _textResponseCacheMaxTotalBytes; }
 
+    void setStaticCacheMaxAge(int seconds);
+    int getStaticCacheMaxAge() const { return _staticCacheMaxAge; }
+
+    void setStaticHtmlCacheMaxAge(int seconds);
+    int getStaticHtmlCacheMaxAge() const { return _staticHtmlCacheMaxAge; }
+
+    void setCacheBustToken(const std::string& token);
+    const std::string& getCacheBustToken() const { return _cacheBustToken; }
+    void ensureCacheBustToken();
+
     void enableDevMode();
     bool isDevMode() const { return _devMode; }
 
@@ -198,40 +205,9 @@ class ServerData {
     bool getObfuscationAutoBracketKeys() const;
     bool shouldObfuscate() const;
 
-    static bool isMetricsExcludedPath(const std::string& path);
-
-    void recordRequest() const;
-    void recordError() const;
-    void record4xx() const;
-    void record5xx() const;
-    void recordQueueRejection() const;
-    void recordAcceptError() const;
-    void recordAcceptEmfile() const;
-    void recordFileOpenFailure() const;
-    void recordOverloadHttpResponse() const;
-    void recordQueueFill(float fillPct) const;
-    void incrementActiveHandlers() const;
-    void decrementActiveHandlers() const;
-    void recordLatency(uint32_t us) const;
-
-    uint64_t getTotalRequests() const;
-    uint64_t getTotalErrors() const;
-    uint64_t getTotal4xx() const;
-    uint64_t getTotal5xx() const;
-    uint64_t getTotalInternalErrors() const;
-    uint64_t getQueueRejections() const;
-    uint64_t getAcceptErrorsTotal() const;
-    uint64_t getAcceptEmfileTotal() const;
-    uint64_t getFileOpenFailures() const;
-    uint64_t getOverloadHttpResponses() const;
-    int64_t getActiveHandlers() const;
-    WindowMetrics getWindowMetricsHour() const;
-    WindowMetrics getRollingAveragePerHour() const;
-    LatencyStats getLatencyStats(uint32_t windowSeconds) const;
-    uint64_t getUptimeSeconds() const;
-    bool loadPersistentMetricsFromFile(const std::string& path);
-    bool savePersistentMetricsToFile(const std::string& path) const;
-    double getUptimeHoursTotal() const;
+    /** Recording methods are const (internally synchronized) so handlers can use a const ServerData. */
+    const ServerMetrics& metrics() const { return _metrics; }
+    ServerMetrics& metrics() { return _metrics; }
 
    private:
     void wireLanguagePointers_();
@@ -255,6 +231,10 @@ class ServerData {
     size_t _maxRequestsPerConnection = 1000;
     size_t _textResponseCacheMaxEntryBytes = 512 * 1024;
     size_t _textResponseCacheMaxTotalBytes = 32 * 1024 * 1024;
+    int _staticCacheMaxAge = 31536000;
+    int _staticHtmlCacheMaxAge = 0;
+    std::string _cacheBustToken;
+    bool _cacheBustTokenManual = false;
     std::string _notFoundPage;
     CorsConfig _corsConfig;
     BasicAuth _basicAuth;

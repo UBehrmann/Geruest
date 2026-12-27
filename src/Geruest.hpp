@@ -118,6 +118,9 @@ class Geruest {
     void configureSqlite(const db::SqliteConfig& config);
 #endif
 
+    /** Shared database pool (null if backend unset or misconfigured). Valid after loadConfig(). */
+    std::shared_ptr<db::DatabaseClient> database() const { return serverData.getDatabaseClient(); }
+
     /**
      * @brief Add a redirect from one route to another route or URL.
      * @param from Source route pattern (supports '*' wildcard)
@@ -300,6 +303,7 @@ class Geruest {
      * - WORKER_THREADS (size_t): Number of worker threads (default: CPU cores * 2)
      * - MAX_QUEUE_SIZE (size_t): Maximum concurrent client sessions (default: 500)
      * - MAX_REQUESTS_PER_CONNECTION (size_t): Keep-alive request cap per connection (default: 1000, 0 = unlimited)
+     * - ERROR_LOG_CAPACITY (size_t): Entries kept for /status/errors (default: 1000, max: 1000000, 0 = disabled)
      * - TEXT_RESPONSE_CACHE_MAX_ENTRY_BYTES (size_t): Max serialized size per cached html/js/css response (default: 524288)
      * - TEXT_RESPONSE_CACHE_MAX_TOTAL_BYTES (size_t): Max total bytes across all cached text responses (default: 33554432)
      *   Set either to 0 to disable caching new entries (existing entries may remain until eviction/restart).
@@ -418,6 +422,21 @@ class Geruest {
      * @param bytes 0 disables caching new entries.
      */
     void setTextResponseCacheMaxTotalBytes(size_t bytes);
+
+    /**
+     * @brief Browser cache max-age in seconds for static assets (css/js/images). Default 31536000 (1 year).
+     */
+    void setStaticCacheMaxAge(int seconds);
+
+    /**
+     * @brief Browser cache max-age in seconds for HTML pages. Default 0 (must-revalidate each visit).
+     */
+    void setStaticHtmlCacheMaxAge(int seconds);
+
+    /**
+     * @brief Override automatic cache-bust token (?v= in asset URLs). Default: site revision hash at init().
+     */
+    void setCacheBustToken(const std::string& token);
 
     // ========== Basic Authentication Methods ==========
     
@@ -641,35 +660,15 @@ class Geruest {
     /**
      * @brief Activate the /status metrics endpoint (token-protected).
      *
-     * The endpoint returns a JSON snapshot of server health and metrics.
-     * Access requires the HTTP header: Authorization: Bearer <token>
+     * The endpoint returns a JSON snapshot of server health and metrics
+     * (health + reasons, requests, errors, queue, io, websocket, latency, process, system).
+     * Access requires `Authorization: Bearer <token>` (or `?token=`).
      * In dev mode, the token check is skipped and the endpoint is openly accessible.
      *
-     * Response fields:
-     * - health: "ok" | "degraded" | "overloaded"
-     * - version: Geruest framework version (useful for multi-version comparisons)
-     * - timestamp: ISO 8601 UTC time of the snapshot
-     * - uptime_seconds: seconds since this process entered start() (session)
-     * - uptime_hours_total: cumulative uptime in hours across restarts (persisted)
-     * - requests.total / last_hour / avg_per_hour / active
-     * - errors.total / client_4xx / server_5xx / internal (+ last_hour/avg_per_hour breakdown)
-     * - queue.current_size (active sessions) / max_size / rejections_total / avg_fill_percent_hour / avg_fill_percent_per_hour
-     * - queue.overload_http_responses (count of accepted sockets replied with 503 due to session cap)
-     * - io.accept_errors_total / accept_emfile_total / file_open_failures_total
-     * - latency_ms.p50 / p95 / p99 (milliseconds, last 60 seconds)
-     * - system.memory.total_mb / used_mb / free_mb / percent_used (host memory)
-     * - system.cpu.count (logical CPU cores)
-     * - system.cpu.load_1m / load_5m / load_15m (system-wide, all cores combined)
-     *     Normalize by count to get per-core utilization: load_1m / count * 100 ≈ CPU %
-     * - system.disk.total_gb / used_gb / free_gb / percent_used (root "/")
-     * - system.cgroup_memory.limit_mb / used_mb / free_mb / percent_used
-     *     (only present when a cgroup memory limit is detected, e.g. inside Docker)
-     * - system.cgroup_cpu.allocated_cores / usage_percent
-     *     (only present when a CPU quota is set via --cpus; usage_percent is 0 on first call)
+     * Also registers `GET /status/errors?last=<n>`: the newest n (default 100) logged errors (4xx/5xx,
+     * rejected requests, handler exceptions), persisted with the metrics. See setErrorLogCapacity().
      *
-     * Health thresholds:
-     * - degraded:   avg queue fill (last hour) >= 50% OR requests (last hour) >= 500
-     * - overloaded: avg queue fill (last hour) >= 80% OR requests (last hour) >= 1000
+     * Every field and the health rules are documented in doc/STATUS.md.
      *
      * @param token Bearer token required in the Authorization header.
      * @note Should be called before start().
@@ -683,6 +682,13 @@ class Geruest {
     void setStatusPersistencePath(std::string path);
 
     const std::string& getStatusPersistencePath() const { return _statusPersistencePath; }
+
+    /**
+     * @brief Max entries kept in the /status/errors log (default 1000, max 1'000'000, 0 = disabled).
+     * Larger values are clamped. Shrinking drops the oldest entries.
+     * @note Call before start(); can also be set with ERROR_LOG_CAPACITY in .env.
+     */
+    void setErrorLogCapacity(size_t capacity);
 
    private:
     boost::asio::io_context                         io_ctx_;
@@ -736,8 +742,12 @@ class Geruest {
         bool workerThreadsSet = false;
         bool maxQueueSizeSet = false;
         bool maxRequestsPerConnectionSet = false;
+        bool errorLogCapacitySet = false;
         bool textResponseCacheMaxEntryBytesSet = false;
         bool textResponseCacheMaxTotalBytesSet = false;
+        bool staticCacheMaxAgeSet = false;
+        bool staticHtmlCacheMaxAgeSet = false;
+        bool cacheBustTokenSet = false;
         bool logLevelSet = false;
         bool databaseBackendSet = false;
         bool databasePoolSizeSet = false;
@@ -770,7 +780,6 @@ class Geruest {
     void doAccept();
     void scheduleAcceptRetry(std::chrono::milliseconds delay);
 
-    /** Decrement active session count and refresh queue fill metrics (Option A). */
     void releaseSessionSlot();
 
     /**
@@ -785,7 +794,13 @@ class Geruest {
 
     void statusPersistenceLoop();
 
+    /** Called once per second: queue fill sample and cgroup CPU usage sample (see Status.cpp). */
+    void sampleStatusGauges();
+
+    /** 503 when inactive, 401 on a bad token, nullopt when the caller may proceed. */
+    std::optional<HTTPResponse> checkStatusAccess(const HTTPRequest& req) const;
     HTTPResponse handleStatusRequest(const HTTPRequest& req) const;
+    HTTPResponse handleStatusErrorsRequest(const HTTPRequest& req) const;
 
     void workerRunLoop();
     void initializeDatabaseFromConfig();

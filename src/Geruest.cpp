@@ -121,6 +121,16 @@ void Geruest::setBindAddress(const std::string& address) {
 
 void Geruest::setStatusPersistencePath(std::string path) { _statusPersistencePath = std::move(path); }
 
+void Geruest::setErrorLogCapacity(size_t capacity) {
+    if (capacity > ServerMetrics::kErrorLogMaxCapacity) {
+        sendToLoggerError("Error log capacity " + std::to_string(capacity) + " exceeds maximum, using " +
+                          std::to_string(ServerMetrics::kErrorLogMaxCapacity));
+    }
+    serverData.metrics().setErrorLogCapacity(capacity);
+    _configFlags.errorLogCapacitySet = true;
+    sendToLogger("Error log capacity set to: " + std::to_string(serverData.metrics().getErrorLogCapacity()));
+}
+
 void Geruest::addRoute(const std::string& path, RouteHandler routeHandler) {
     serverData.addRoute(path, std::move(routeHandler));
 }
@@ -405,6 +415,36 @@ void Geruest::setTextResponseCacheMaxTotalBytes(size_t bytes) {
     serverData.setTextResponseCacheMaxTotalBytes(bytes);
     _configFlags.textResponseCacheMaxTotalBytesSet = true;
     sendToLogger("TEXT_RESPONSE_CACHE_MAX_TOTAL_BYTES set to: " + std::to_string(bytes));
+}
+
+void Geruest::setStaticCacheMaxAge(int seconds) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change static cache max-age while server is running");
+        return;
+    }
+    serverData.setStaticCacheMaxAge(seconds);
+    _configFlags.staticCacheMaxAgeSet = true;
+    sendToLogger("STATIC_CACHE_MAX_AGE set to: " + std::to_string(seconds));
+}
+
+void Geruest::setStaticHtmlCacheMaxAge(int seconds) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change HTML cache max-age while server is running");
+        return;
+    }
+    serverData.setStaticHtmlCacheMaxAge(seconds);
+    _configFlags.staticHtmlCacheMaxAgeSet = true;
+    sendToLogger("STATIC_HTML_CACHE_MAX_AGE set to: " + std::to_string(seconds));
+}
+
+void Geruest::setCacheBustToken(const std::string& token) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change cache bust token while server is running");
+        return;
+    }
+    serverData.setCacheBustToken(token);
+    _configFlags.cacheBustTokenSet = true;
+    sendToLogger("CACHE_BUST_TOKEN set explicitly");
 }
 
 // ========== Basic Authentication ==========

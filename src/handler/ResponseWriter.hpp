@@ -10,10 +10,13 @@
 #include <boost/asio/ip/tcp.hpp>
 
 #include <string>
+#include <utility>
 
 #include "data/HTTPRequest.hpp"
 
 namespace geruest {
+
+struct StaticCacheHeaders;
 
 class Handler;
 
@@ -35,12 +38,26 @@ class ResponseWriter {
     boost::asio::awaitable<void> sendFileAsync(const std::string& contentType, const std::string& contentPath,
                                                HTTPRequest* httpRequest, Handler& host);
 
+    boost::asio::awaitable<void> sendNotModifiedAsync(const StaticCacheHeaders& headers, Handler& host);
+
+    boost::asio::awaitable<bool> sendBinaryFileHeaderAsync(const std::string& status, const std::string& contentType,
+                                                           const StaticCacheHeaders& headers, size_t fileSize,
+                                                           Handler& host);
+
     std::string& scratch() { return responseScratch_; }
     const std::string& scratch() const { return responseScratch_; }
+
+    /** What was written since the last take: first final status code (0 = none) and socket write failures. */
+    struct Outcome {
+        int  status      = 0;
+        bool writeFailed = false;
+    };
+    Outcome takeOutcome() { return std::exchange(outcome_, Outcome{}); }
 
    private:
     boost::asio::ip::tcp::socket& socket_;
     std::string                   responseScratch_;
+    Outcome                       outcome_;
 };
 
 }  // namespace geruest

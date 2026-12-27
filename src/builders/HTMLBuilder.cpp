@@ -10,6 +10,7 @@
 
 #include "HTMLBuilder.hpp"
 #include "AssetMerger.hpp"
+#include "CacheBustQuery.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -158,6 +159,11 @@ void HtmlBuilder::buildHtml() {
         // TODO : find a better names for this function!
         replaceCurlyBrackets();
 
+        // Again: the inserted components bring their own comments.
+        if (_serverData.getRemoveComments()) {
+            builtFile = removeCommentsFromString(builtFile, FILETYPE_HTML);
+        }
+
         // Replace text with correct language
         replaceTranslations(language);
 
@@ -175,6 +181,13 @@ void HtmlBuilder::buildHtml() {
             processWebPConversion();
         }
 
+        if (!_serverData.isDevMode()) {
+            const std::string& token = _serverData.getCacheBustToken();
+            if (!token.empty()) {
+                appendCacheBustToHtml(builtFile, token);
+            }
+        }
+
         // Change references to the correct path
         replaceReferences(language);
 
@@ -185,6 +198,11 @@ void HtmlBuilder::buildHtml() {
             // Note: If save fails, content is still in builtFile for serving
         }
         // If in dev mode, content stays in builtFile for serving without disk writes
+    } else if (!_serverData.isDevMode()) {
+        const std::string& token = _serverData.getCacheBustToken();
+        if (!token.empty()) {
+            appendCacheBustToHtml(builtFile, token);
+        }
     }
 }
 
