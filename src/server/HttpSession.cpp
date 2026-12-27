@@ -42,12 +42,13 @@ void HttpSession::recordInternalError(const std::string& message) {
 boost::asio::awaitable<void> HttpSession::runCoro() {
     struct SlotRelease {
         Geruest* s;
+        const std::string& ip;
         ~SlotRelease() {
             if (s != nullptr) {
-                s->releaseSessionSlot();
+                s->releaseSessionSlot(ip);
             }
         }
-    } release{&server_};
+    } release{&server_, clientIp_};
 
     try {
         Handler handler(socket_, clientIp_, server_.serverData);

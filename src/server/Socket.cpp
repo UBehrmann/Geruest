@@ -27,6 +27,15 @@ constexpr const char* kOverloadedResponse =
     "\r\n"
     "Server overloaded.\n";
 
+constexpr const char* kTooManyConnectionsResponse =
+    "HTTP/1.1 429 Too Many Requests\r\n"
+    "Content-Type: text/plain\r\n"
+    "Content-Length: 22\r\n"
+    "Connection: close\r\n"
+    "Retry-After: 1\r\n"
+    "\r\n"
+    "Too many connections.\n";
+
 bool isListenAnyBindAddress(const std::string& address) {
     return address.empty() || address == "0.0.0.0";
 }
@@ -198,6 +207,32 @@ void Geruest::doAccept() {
             return;
         }
 
+        const IpConnectionLimiter::Result admitted = _ipLimiter.acquire(ip);
+        if (admitted != IpConnectionLimiter::Result::Accepted) {
+            _activeSessions.fetch_sub(1U, std::memory_order_acq_rel);
+            // Recorded once per address, so that a flood does not fill the log.
+            if (admitted == IpConnectionLimiter::Result::FirstRefusal) {
+                ServerMetrics::ErrorEntry entry;
+                entry.status = 429;
+                entry.ip = ip;
+                entry.message = "Per-IP connection limit reached";
+                serverData.metrics().recordError(std::move(entry));
+                sendToLoggerError("Per-IP connection limit (" + std::to_string(_ipLimiter.limit) +
+                                  ") reached for " + ip);
+            }
+            boost::system::error_code write_ec;
+            boost::asio::write(socket,
+                               boost::asio::buffer(kTooManyConnectionsResponse,
+                                                   std::strlen(kTooManyConnectionsResponse)),
+                               write_ec);
+            boost::system::error_code close_ec;
+            socket.close(close_ec);
+            if (running.load(std::memory_order_relaxed)) {
+                doAccept();
+            }
+            return;
+        }
+
         std::make_shared<HttpSession>(*this, std::move(socket), std::move(ip))->start();
 
         if (running.load(std::memory_order_relaxed)) {
@@ -225,7 +260,8 @@ void Geruest::scheduleAcceptRetry(std::chrono::milliseconds delay) {
     });
 }
 
-void Geruest::releaseSessionSlot() {
+void Geruest::releaseSessionSlot(const std::string& clientIp) {
+    _ipLimiter.release(clientIp);
     _activeSessions.fetch_sub(1U, std::memory_order_acq_rel);
 }
 

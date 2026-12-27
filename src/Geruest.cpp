@@ -383,6 +383,24 @@ void Geruest::setMaxQueueSize(size_t size) {
     sendToLogger("Maximum concurrent sessions set to: " + std::to_string(_maxQueueSize));
 }
 
+void Geruest::setMaxConnectionsPerIP(size_t count) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change the per-IP connection limit while server is running");
+        return;
+    }
+    _ipLimiter.limit = count;
+    _configFlags.maxConnectionsPerIPSet = true;
+}
+
+void Geruest::setConnectionLimitExemptIPs(const std::vector<std::string>& ips) {
+    if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
+        sendToLoggerError("Cannot change the per-IP connection limit while server is running");
+        return;
+    }
+    _ipLimiter.exempt = {ips.begin(), ips.end()};
+    _configFlags.connectionLimitExemptIPsSet = true;
+}
+
 void Geruest::setMaxRequestsPerConnection(size_t count) {
     if (running.load(std::memory_order_relaxed) || _workersRunning.load(std::memory_order_relaxed)) {
         sendToLoggerError("Cannot change max requests per connection while server is running");

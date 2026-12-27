@@ -113,6 +113,15 @@ void Geruest::loadConfig(const std::string& envFilePath) {
         }
     }
 
+    // MAX_CONNECTIONS_PER_IP (0 = unlimited)
+    if (!_configFlags.maxConnectionsPerIPSet) {
+        const size_t configValue = ConfigLoader::getSizeT("MAX_CONNECTIONS_PER_IP", _ipLimiter.limit);
+        if (configValue != _ipLimiter.limit) {
+            _ipLimiter.limit = configValue;
+            sendToLogger("MAX_CONNECTIONS_PER_IP loaded from config: " + std::to_string(configValue));
+        }
+    }
+
     // MAX_REQUESTS_PER_CONNECTION (0 = unlimited)
     if (!_configFlags.maxRequestsPerConnectionSet) {
         const size_t currentValue = serverData.getMaxRequestsPerConnection();
@@ -285,6 +294,13 @@ void Geruest::loadConfig(const std::string& envFilePath) {
             consumeCommaList(originList, [&origins](const std::string& origin) { origins.push_back(origin); });
             serverData.setWebSocketAllowedOrigins(std::move(origins));
             sendToLogger("WEBSOCKET_ALLOWED_ORIGINS loaded from config: " + originList);
+        }
+
+        const std::string exemptList = ConfigLoader::get("CONNECTION_LIMIT_EXEMPT_IPS", "");
+        if (!exemptList.empty() && !_configFlags.connectionLimitExemptIPsSet) {
+            _ipLimiter.exempt.clear();
+            consumeCommaList(exemptList, [this](const std::string& ip) { _ipLimiter.exempt.insert(ip); });
+            sendToLogger("CONNECTION_LIMIT_EXEMPT_IPS loaded from config: " + exemptList);
         }
 
         std::string preserveList = ConfigLoader::get("OBFUSCATE_PRESERVE", "");

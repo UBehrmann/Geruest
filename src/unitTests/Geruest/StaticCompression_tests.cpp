@@ -318,3 +318,53 @@ TEST_F(StaticCompressionTest, ConnectionsThatSendNoCompleteRequestAreClosed) {
         close(fd);
     }
 }
+
+TEST(ConnectionLimit, CountsPerAddressAndSkipsExemptOnes) {
+    IpConnectionLimiter limiter;
+    limiter.limit = 2;
+
+    using Result = IpConnectionLimiter::Result;
+    EXPECT_EQ(limiter.acquire("10.0.0.1"), Result::Accepted);
+    EXPECT_EQ(limiter.acquire("10.0.0.1"), Result::Accepted);
+    EXPECT_EQ(limiter.acquire("10.0.0.1"), Result::FirstRefusal);
+    EXPECT_EQ(limiter.acquire("10.0.0.1"), Result::Refused);
+    EXPECT_EQ(limiter.acquire("10.0.0.2"), Result::Accepted);
+
+    limiter.release("10.0.0.1");
+    EXPECT_EQ(limiter.acquire("10.0.0.1"), Result::Accepted);
+
+    for (int i = 0; i < 10; ++i) {
+        EXPECT_EQ(limiter.acquire("127.0.0.1"), Result::Accepted);
+    }
+}
+
+TEST(ConnectionLimit, RefusesExtraConnectionsAndFreesClosedOnes) {
+    Geruest server;
+    server.setPort(0);
+    server.setWorkerThreadCount(2);
+    server.setMaxConnectionsPerIP(2);
+    server.setConnectionLimitExemptIPs({});  // the test client is on loopback
+    server.addRoute("/ping", [](const HTTPRequest&) { return HTTPResponse("200 OK"); });
+    server.setStatusPersistencePath(
+        (std::filesystem::temp_directory_path() / "geruest_limit_metrics.json").string());
+    ASSERT_TRUE(server.init());
+    const int port = server.getListenPort();
+    std::thread thread([&server] { server.start(); });
+
+    const int first  = connectTo(port);
+    const int second = connectTo(port);
+    EXPECT_EQ(httpGet(port, "/ping").rfind("HTTP/1.1 429", 0), 0u);
+
+    close(first);
+    // The server notices the closed connection asynchronously.
+    std::string response;
+    for (int attempt = 0; attempt < 200 && response.rfind("HTTP/1.1 200", 0) != 0; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        response = httpGet(port, "/ping");
+    }
+    EXPECT_EQ(response.rfind("HTTP/1.1 200", 0), 0u) << response;
+
+    close(second);
+    server.stop();
+    thread.join();
+}

@@ -41,6 +41,7 @@
 #include "parser/JSONParser.hpp"
 #include "config/ConfigLoader.hpp"
 #include "database/DatabaseClient.hpp"
+#include "server/IpConnectionLimiter.hpp"
 #if GERUEST_ENABLE_WEBSOCKET
 #include "server/WebSocket.hpp"
 #endif
@@ -410,6 +411,17 @@ class Geruest {
     void setMaxQueueSize(size_t size);
 
     /**
+     * Cap on simultaneous connections from one client address (default 50, 0 = no cap).
+     * Further ones get 429. Call before init() or start().
+     */
+    void setMaxConnectionsPerIP(size_t count);
+    /**
+     * Addresses the cap does not apply to, typically reverse proxies. Replaces the default,
+     * which is the loopback addresses. Call before init() or start().
+     */
+    void setConnectionLimitExemptIPs(const std::vector<std::string>& ips);
+
+    /**
      * @brief Sets maximum requests handled per keep-alive connection.
      * @param count Request cap per connection (default: 1000). Set to 0 for unlimited.
      * @note Must be called before init() or start()
@@ -753,6 +765,8 @@ class Geruest {
         bool mergeAssetsSet = false;
         bool workerThreadsSet = false;
         bool maxQueueSizeSet = false;
+        bool maxConnectionsPerIPSet = false;
+        bool connectionLimitExemptIPsSet = false;
         bool maxRequestsPerConnectionSet = false;
         bool httpIdleTimeoutSet = false;
         bool httpRequestTimeoutSet = false;
@@ -796,7 +810,9 @@ class Geruest {
     void doAccept();
     void scheduleAcceptRetry(std::chrono::milliseconds delay);
 
-    void releaseSessionSlot();
+    void releaseSessionSlot(const std::string& clientIp);
+
+    IpConnectionLimiter _ipLimiter;
 
     /**
      * @brief Starts io_context worker threads and posts the accept loop.
