@@ -119,17 +119,11 @@ bool requestAcceptsGzip(const HTTPRequest* request) {
     return request != nullptr && acceptsGzip(request->getHeaderView("accept-encoding"));
 }
 
-void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request) {
-    if (request == nullptr) {
-        return;
-    }
+void compressResponse(HTTPResponse& response) {
     if (response.getBody().size() < kMinCompressBytes) {
         return;
     }
     if (response.hasHeader("Content-Encoding")) {
-        return;
-    }
-    if (!requestAcceptsGzip(request)) {
         return;
     }
     if (!isCompressibleContentType(response.getHeaderValue("Content-Type"))) {
@@ -144,6 +138,12 @@ void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request
     response.setBody(*compressed);
     response.setHeader("Content-Encoding", "gzip");
     addVaryAcceptEncoding(response);
+}
+
+void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request) {
+    if (requestAcceptsGzip(request)) {
+        compressResponse(response);
+    }
 }
 
 }  // namespace geruest

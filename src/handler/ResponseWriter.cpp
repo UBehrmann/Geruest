@@ -276,8 +276,10 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
 
     if (contentType == "text/html" || contentType == "text/javascript" || contentType == "text/css") {
         // Plain and gzip variants are cached separately, each with its own ETag.
-        const std::string cacheKey = TextResponseCache::makeKey(contentType, contentPath) +
-                                     (requestAcceptsGzip(httpRequest) ? "|gzip" : "");
+        const std::string plainKey = TextResponseCache::makeKey(contentType, contentPath);
+        const std::string gzipKey = plainKey + "|gzip";
+        const bool        wantsGzip = requestAcceptsGzip(httpRequest);
+        const std::string& cacheKey = wantsGzip ? gzipKey : plainKey;
         const std::string requestPath = httpRequest != nullptr ? httpRequest->getPathString() : std::string();
         std::optional<std::string> mergedAssetOwnerPage;
         if (httpRequest != nullptr && (contentType == "text/javascript" || contentType == "text/css")) {
@@ -341,27 +343,41 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
             co_return;
         }
 
-        HTTPResponse textResponse("200 OK");
-        textResponse.setHeader("Content-Type", contentType);
-        textResponse.setBody(*processed);
-        applyResponseCompression(textResponse, httpRequest);
+        // Build once: both variants encode this same output. Building again can give a different
+        // result, because the first build saves the page that the next one starts from.
+        HTTPResponse plainResponse("200 OK");
+        plainResponse.setHeader("Content-Type", contentType);
+        plainResponse.setBody(*processed);
+        HTTPResponse gzipResponse = plainResponse;
+        if (wantsGzip || !perRequestText) {
+            compressResponse(gzipResponse);
+        }
 
-        // ETag comes from the body actually sent, so it differs between plain and gzip.
-        StaticCacheHeaders validators =
-            buildTextValidators(host.serverData, contentType, contentPath, perRequestText, textResponse.getBody());
-        validators.varyAcceptEncoding = true;
+        // Serializes one variant into responseScratch_ and caches it. The ETag comes from the body
+        // actually sent, so it differs between plain and gzip.
+        const auto prepare = [&](HTTPResponse& response, const std::string& key) {
+            StaticCacheHeaders headers = buildTextValidators(host.serverData, contentType, contentPath,
+                                                             perRequestText, response.getBody());
+            headers.varyAcceptEncoding = true;
+            applyCacheHeaders(response, headers);
+            response.serializeTo(responseScratch_);
+            if (!perRequestText) {
+                host.serverData.textResponseCache().store(key, contentPath, responseScratch_, headers.etag,
+                                                          headers.lastModified, host.serverData.isDevMode(),
+                                                          host.serverData.getTextResponseCacheMaxEntryBytes(),
+                                                          host.serverData.getTextResponseCacheMaxTotalBytes());
+            }
+            return headers;
+        };
+
+        // The other variant first, so that responseScratch_ ends up holding the requested one.
+        if (!perRequestText) {
+            prepare(wantsGzip ? plainResponse : gzipResponse, wantsGzip ? plainKey : gzipKey);
+        }
+        const StaticCacheHeaders validators = prepare(wantsGzip ? gzipResponse : plainResponse, cacheKey);
         if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
             co_await sendNotModifiedAsync(validators, host);
             co_return;
-        }
-
-        applyCacheHeaders(textResponse, validators);
-        textResponse.serializeTo(responseScratch_);
-        if (!perRequestText) {
-            host.serverData.textResponseCache().store(cacheKey, contentPath, responseScratch_, validators.etag,
-                                                      validators.lastModified, host.serverData.isDevMode(),
-                                                      host.serverData.getTextResponseCacheMaxEntryBytes(),
-                                                      host.serverData.getTextResponseCacheMaxTotalBytes());
         }
 
         if (!co_await sendSocketAsync(responseScratch_.data(), responseScratch_.size())) {

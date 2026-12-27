@@ -159,6 +159,11 @@ void HtmlBuilder::buildHtml() {
         // TODO : find a better names for this function!
         replaceCurlyBrackets();
 
+        // Again: the inserted components bring their own comments.
+        if (_serverData.getRemoveComments()) {
+            builtFile = removeCommentsFromString(builtFile, FILETYPE_HTML);
+        }
+
         // Replace text with correct language
         replaceTranslations(language);
 

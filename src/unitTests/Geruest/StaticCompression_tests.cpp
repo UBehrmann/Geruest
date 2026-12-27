@@ -174,11 +174,15 @@ class StaticCompressionTest : public ::testing::Test {
                 ("geruest_gzip_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(root_ / "html");
         std::filesystem::create_directories(root_ / "assets/css");
-        std::ofstream(root_ / "html/index.html") << "<html><body>" + std::string(4000, 'a') + "</body></html>";
+        std::filesystem::create_directories(root_ / "components");
+        std::ofstream(root_ / "html/index.html")
+            << "<html><body><!-- page note -->{/components/header.html}" + std::string(4000, 'a') + "</body></html>";
+        std::ofstream(root_ / "components/header.html") << "<header><!-- component note -->Title</header>";
         std::ofstream(root_ / "assets/css/big.css") << css_;
         std::ofstream(root_ / "assets/css/small.css") << "body{}";
 
         server_.addRoot(root_.string());
+        server_.setAvailableLanguages({"en"});  // builds "/" from the template and its components
         server_.setPort(0);
         server_.setWorkerThreadCount(2);
         server_.setStatusPersistencePath((root_ / "metrics.json").string());
@@ -237,6 +241,22 @@ TEST_F(StaticCompressionTest, HtmlIsCompressed) {
     const std::string response = httpGet(port_, "/", kGzip);
     EXPECT_EQ(headerValue(response, "Content-Encoding"), "gzip");
     EXPECT_NE(gunzip(body(response)).find(std::string(4000, 'a')), std::string::npos);
+}
+
+TEST_F(StaticCompressionTest, NoCommentsWhenGzipIsRequestedFirst) {
+    const std::string zipped = gunzip(body(httpGet(port_, "/", kGzip)));
+    const std::string plain = body(httpGet(port_, "/"));
+    EXPECT_NE(plain.find("<header>Title</header>"), std::string::npos);
+    EXPECT_EQ(plain.find("<!--"), std::string::npos);
+    EXPECT_EQ(zipped, plain);
+}
+
+TEST_F(StaticCompressionTest, NoCommentsWhenPlainIsRequestedFirst) {
+    const std::string plain = body(httpGet(port_, "/"));
+    const std::string zipped = gunzip(body(httpGet(port_, "/", kGzip)));
+    EXPECT_NE(plain.find("<header>Title</header>"), std::string::npos);
+    EXPECT_EQ(plain.find("<!--"), std::string::npos);
+    EXPECT_EQ(zipped, plain);
 }
 
 TEST_F(StaticCompressionTest, RevalidatesGzipVariant) {
