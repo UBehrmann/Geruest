@@ -4,6 +4,7 @@
 
 #include "StaticFileResolver.hpp"
 
+#include <filesystem>
 #include <unordered_map>
 
 #include "security/Security.hpp"
@@ -56,6 +57,24 @@ const std::unordered_map<std::string, std::string>& contentTypeByExtension() {
         {"txt", "text/plain"},
     };
     return m;
+}
+
+// A .webp counts as present when its source exists, since it is converted on first request.
+bool imageExists(const std::string& path, const std::string& extension) {
+    std::error_code error;
+    if (std::filesystem::exists(path, error)) {
+        return true;
+    }
+    if (extension != "webp") {
+        return false;
+    }
+    const std::string stem = path.substr(0, path.find_last_of('.'));
+    for (const char* sourceExtension : {".jpg", ".jpeg", ".png"}) {
+        if (std::filesystem::exists(stem + sourceExtension, error)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -132,8 +151,15 @@ std::string StaticFileResolver::buildPath(std::string& pathReceived, const std::
                 }
             }
         } else {
-            const size_t lastSlash = pathReceived.find_last_of('/');
-            pathReceived = (lastSlash != std::string::npos) ? pathReceived.substr(lastSlash) : "/" + pathReceived;
+            // No Referer (crawlers, direct links): keep the folders. Leading segments are dropped
+            // only while no image matches, which covers page-relative URLs like /en/favicon/a.png.
+            while (!imageExists(serverData_.getRoot() + "/assets/images" + pathReceived, extension)) {
+                const size_t nextSlash = pathReceived.find('/', 1);
+                if (nextSlash == std::string::npos) {
+                    break;
+                }
+                pathReceived.erase(0, nextSlash);
+            }
         }
     } else if (!serverData_.languagePrefixFromPath(pathReceived).has_value()) {
         if (pathReceived.size() == 1) {

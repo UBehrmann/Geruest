@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+
 #include "data/HTTPRequest.hpp"
 #include "data/ServerData.hpp"
 #include "handler/StaticFileResolver.hpp"
@@ -72,4 +75,29 @@ TEST(StaticFileResolver, GetExtensionDefaultsToHtml) {
 TEST(StaticFileResolver, GetContentTypeKnownExtension) {
     EXPECT_EQ(StaticFileResolver::getContentType("css"), "text/css");
     EXPECT_EQ(StaticFileResolver::getContentType("unknown"), "application/octet-stream");
+}
+
+TEST(StaticFileResolver, ImageWithoutRefererKeepsSubfolder) {
+    const auto root = std::filesystem::temp_directory_path() / "geruest_resolver_images";
+    std::filesystem::create_directories(root / "assets/images/shots");
+    std::ofstream(root / "assets/images/shots/view.png") << "x";
+    std::ofstream(root / "assets/images/logo.png") << "x";
+
+    ServerData sd;
+    sd.setRoot(root.string());
+    sd.setAvailableLanguages({"en", "de"});
+    StaticFileResolver resolver(sd);
+
+    const auto resolve = [&](std::string path) {
+        return resolver.buildPath(path, StaticFileResolver::getExtension(path), makeRequest());
+    };
+    const std::string images = root.string() + "/assets/images";
+
+    EXPECT_EQ(resolve("/shots/view.png"), images + "/shots/view.png");
+    EXPECT_EQ(resolve("/shots/view.webp"), images + "/shots/view.webp");
+    EXPECT_EQ(resolve("/de/projects/shots/view.png"), images + "/shots/view.png");
+    EXPECT_EQ(resolve("/projects/logo.png"), images + "/logo.png");
+    EXPECT_EQ(resolve("/shots/missing.png"), images + "/missing.png");
+
+    std::filesystem::remove_all(root);
 }
