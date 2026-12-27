@@ -77,7 +77,7 @@ TEST(StaticFileResolver, GetContentTypeKnownExtension) {
     EXPECT_EQ(StaticFileResolver::getContentType("unknown"), "application/octet-stream");
 }
 
-TEST(StaticFileResolver, ImageWithoutRefererKeepsSubfolder) {
+TEST(StaticFileResolver, ImageResolutionKeepsSubfolder) {
     const auto root = std::filesystem::temp_directory_path() / "geruest_resolver_images";
     std::filesystem::create_directories(root / "assets/images/shots");
     std::ofstream(root / "assets/images/shots/view.png") << "x";
@@ -98,6 +98,27 @@ TEST(StaticFileResolver, ImageWithoutRefererKeepsSubfolder) {
     EXPECT_EQ(resolve("/de/projects/shots/view.png"), images + "/shots/view.png");
     EXPECT_EQ(resolve("/projects/logo.png"), images + "/logo.png");
     EXPECT_EQ(resolve("/shots/missing.png"), images + "/missing.png");
+
+    std::filesystem::remove_all(root);
+}
+
+TEST(StaticFileResolver, ImageResolutionIgnoresRequestHeaders) {
+    const auto root = std::filesystem::temp_directory_path() / "geruest_resolver_headers";
+    std::filesystem::create_directories(root / "assets/images/shots");
+    std::ofstream(root / "assets/images/shots/view.png") << "x";
+    std::ofstream(root / "assets/images/view.png") << "x";
+
+    ServerData sd;
+    sd.setRoot(root.string());
+    StaticFileResolver resolver(sd);
+
+    const HTTPRequest request(HttpHeadersOnlyTag{},
+                              "GET / HTTP/1.1\r\nHost: example.com\r\n"
+                              "Referer: http://example.com/shots/page\r\nX-Forwarded-Proto: https\r\n\r\n",
+                              "127.0.0.1", root.string());
+    std::string path = "/shots/view.png";
+
+    EXPECT_EQ(resolver.buildPath(path, "png", request), root.string() + "/assets/images/shots/view.png");
 
     std::filesystem::remove_all(root);
 }

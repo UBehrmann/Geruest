@@ -117,49 +117,14 @@ std::string StaticFileResolver::buildPath(std::string& pathReceived, const std::
             return serverData_.getRoot() + pathReceived;
         }
 
-        const std::string_view refererSv = request.getHeaderView("referer");
-        if (!refererSv.empty()) {
-            std::string referer(refererSv);
-
-            const size_t lastSlashInReferer = referer.find_last_of('/');
-            if (lastSlashInReferer != std::string::npos) {
-                const std::string refererBase = referer.substr(0, lastSlashInReferer + 1);
-
-                std::string host = "localhost";
-                const std::string_view hostSv = request.getHeaderView("host");
-                if (!hostSv.empty()) {
-                    host.assign(hostSv);
-                }
-                std::string scheme = "http";
-                const std::string_view forwardedProto = request.getHeaderView("x-forwarded-proto");
-                if (!forwardedProto.empty()) {
-                    scheme.assign(forwardedProto);
-                    for (char& ch : scheme) {
-                        if (ch >= 'A' && ch <= 'Z') {
-                            ch = static_cast<char>(ch + ('a' - 'A'));
-                        }
-                    }
-                    if (scheme != "http" && scheme != "https") {
-                        scheme = "http";
-                    }
-                }
-                const std::string fullRequestUrl = scheme + "://" + host + pathReceived;
-
-                if (fullRequestUrl.find(refererBase) == 0) {
-                    const std::string relativePath = fullRequestUrl.substr(refererBase.length());
-                    pathReceived = "/" + relativePath;
-                }
+        // Page-relative URLs (/en/favicon/a.png) keep their folders while an image matches there;
+        // otherwise leading segments are dropped. Request headers play no part in this.
+        while (!imageExists(serverData_.getRoot() + "/assets/images" + pathReceived, extension)) {
+            const size_t nextSlash = pathReceived.find('/', 1);
+            if (nextSlash == std::string::npos) {
+                break;
             }
-        } else {
-            // No Referer (crawlers, direct links): keep the folders. Leading segments are dropped
-            // only while no image matches, which covers page-relative URLs like /en/favicon/a.png.
-            while (!imageExists(serverData_.getRoot() + "/assets/images" + pathReceived, extension)) {
-                const size_t nextSlash = pathReceived.find('/', 1);
-                if (nextSlash == std::string::npos) {
-                    break;
-                }
-                pathReceived.erase(0, nextSlash);
-            }
+            pathReceived.erase(0, nextSlash);
         }
     } else if (!serverData_.languagePrefixFromPath(pathReceived).has_value()) {
         if (pathReceived.size() == 1) {
