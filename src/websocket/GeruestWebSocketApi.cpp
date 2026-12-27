@@ -77,6 +77,11 @@ void Geruest::setWebSocketPingInterval(int seconds) {
     sendToLogger("WebSocket ping interval set to: " + std::to_string(seconds) + "s");
 }
 
+void Geruest::setWebSocketAllowedOrigins(const std::vector<std::string>& origins) {
+    serverData.setWebSocketAllowedOrigins(origins);
+    _configFlags.webSocketAllowedOriginsSet = true;
+}
+
 void Geruest::addWebSocketSubprotocol(const std::string& name) {
     serverData.addWebSocketSubprotocol(name);
     sendToLogger("Added WebSocket subprotocol: " + name);

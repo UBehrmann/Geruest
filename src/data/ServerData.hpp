@@ -114,6 +114,8 @@ class ServerData {
     void setWebSocketIdleTimeout(std::chrono::seconds seconds);
     void setWebSocketPingInterval(std::chrono::seconds seconds);
     void addWebSocketSubprotocol(std::string name);
+    void setWebSocketAllowedOrigins(std::vector<std::string> origins) { _webSocketAllowedOrigins = std::move(origins); }
+    const std::vector<std::string>& getWebSocketAllowedOrigins() const { return _webSocketAllowedOrigins; }
     const WebSocketLimits& getWebSocketLimits() const;
     const std::vector<std::string>& getWebSocketSubprotocols() const;
 
@@ -240,6 +242,7 @@ class ServerData {
     float _webpQuality = 75.0f;
     size_t _maxRequestsPerConnection = 1000;
     HttpTimeouts _httpTimeouts;
+    std::vector<std::string> _webSocketAllowedOrigins;
     size_t _textResponseCacheMaxEntryBytes = 512 * 1024;
     size_t _textResponseCacheMaxTotalBytes = 32 * 1024 * 1024;
     int _staticCacheMaxAge = 31536000;

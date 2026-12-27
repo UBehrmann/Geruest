@@ -129,3 +129,20 @@ TEST(WebSocketHandshake, BuildHandshakeResponseIncludesSubprotocol) {
     const std::string resp = buildHandshakeResponse("accept", "chat");
     EXPECT_NE(resp.find("Sec-WebSocket-Protocol: chat"), std::string::npos);
 }
+
+TEST(WebSocketOrigin, SameHostListedOrNoOriginOnly) {
+    const std::vector<std::string> none;
+    EXPECT_TRUE(isWebSocketOriginAllowed("", "example.com", none));
+    EXPECT_TRUE(isWebSocketOriginAllowed("https://example.com", "example.com", none));
+    EXPECT_TRUE(isWebSocketOriginAllowed("https://EXAMPLE.com", "example.com:443", none));
+    EXPECT_TRUE(isWebSocketOriginAllowed("http://localhost:8080", "localhost:8080", none));
+
+    EXPECT_FALSE(isWebSocketOriginAllowed("https://other.example", "example.com", none));
+    EXPECT_FALSE(isWebSocketOriginAllowed("https://example.com.other.example", "example.com", none));
+    EXPECT_FALSE(isWebSocketOriginAllowed("http://localhost:3000", "localhost:8080", none));
+    EXPECT_FALSE(isWebSocketOriginAllowed("null", "example.com", none));
+
+    EXPECT_TRUE(isWebSocketOriginAllowed("https://app.example", "api.example", {"https://app.example"}));
+    EXPECT_TRUE(isWebSocketOriginAllowed("null", "example.com", {"*"}));
+}
+

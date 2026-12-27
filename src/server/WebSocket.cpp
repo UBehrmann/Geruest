@@ -6,6 +6,8 @@
 
 #include "security/Base64.hpp"
 
+#include <boost/asio/associated_executor.hpp>
+#include <boost/asio/async_result.hpp>
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
 #include <boost/asio/read.hpp>
@@ -362,6 +364,33 @@ bool isWebSocketUpgrade(const HTTPRequest& req) {
     return true;
 }
 
+bool isWebSocketOriginAllowed(std::string_view origin, std::string_view host,
+                              const std::vector<std::string>& allowedOrigins) {
+    origin = trimSv(origin);
+    if (origin.empty()) {
+        return true;
+    }
+    for (const std::string& allowed : allowedOrigins) {
+        if (allowed == "*" || iequalsAscii(origin, allowed)) {
+            return true;
+        }
+    }
+
+    const size_t scheme = origin.find("://");
+    if (scheme == std::string_view::npos) {
+        return false;  // "null": sandboxed frames and local files
+    }
+    // TLS may end at a proxy, so the Origin's scheme decides which port counts as the default.
+    const std::string_view defaultPort = iequalsAscii(origin.substr(0, scheme), "https") ? ":443" : ":80";
+    const auto withoutDefaultPort = [defaultPort](std::string_view authority) {
+        if (authority.ends_with(defaultPort)) {
+            authority.remove_suffix(defaultPort.size());
+        }
+        return authority;
+    };
+    return iequalsAscii(withoutDefaultPort(origin.substr(scheme + 3)), withoutDefaultPort(trimSv(host)));
+}
+
 std::string computeAcceptKey(std::string_view secKey) {
     std::string combined;
     combined.reserve(secKey.size() + sizeof(kWebSocketGuid) - 1);
@@ -411,7 +440,8 @@ std::string pickSubprotocol(std::string_view clientHeader, const std::vector<std
     return {};
 }
 
-WebSocketConnection::WriteChain::WriteChain(tcp_socket& sock) : socket(sock) {}
+WebSocketConnection::WriteChain::WriteChain(tcp_socket& sock, std::chrono::seconds writeTimeout)
+    : socket(sock), timeout(writeTimeout), deadline(sock) {}
 
 void WebSocketConnection::WriteChain::enqueueOnExecutor(PendingWrite item) {
     queue.push_back(std::move(item));
@@ -431,43 +461,28 @@ void WebSocketConnection::WriteChain::startPumpIfNeeded() {
 }
 
 boost::asio::awaitable<void> WebSocketConnection::WriteChain::pump() {
-    while (true) {
-        PendingWrite item;
-        if (queue.empty()) {
-            pumping = false;
-            if (queue.empty()) {
-                co_return;
-            }
-            pumping = true;
-            continue;
-        }
-        item = std::move(queue.front());
+    // Once writes are disabled the rest of the queue is only completed, so that no writer waits forever.
+    while (!queue.empty()) {
+        PendingWrite item = std::move(queue.front());
         queue.pop_front();
 
-        if (!writesEnabled.load(std::memory_order_relaxed)) {
-            if (item.onComplete) {
-                item.onComplete();
+        if (writesEnabled.load(std::memory_order_relaxed)) {
+            try {
+                deadline.arm(timeout);
+                co_await boost::asio::async_write(socket, boost::asio::buffer(item.frame),
+                                                  boost::asio::use_awaitable);
+                deadline.disarm();
+            } catch (...) {
+                deadline.disarm();
+                writesEnabled.store(false, std::memory_order_relaxed);
             }
-            pumping = false;
-            co_return;
-        }
-
-        try {
-            co_await boost::asio::async_write(socket, boost::asio::buffer(item.frame),
-                                              boost::asio::use_awaitable);
-        } catch (...) {
-            writesEnabled.store(false, std::memory_order_relaxed);
-            if (item.onComplete) {
-                item.onComplete();
-            }
-            pumping = false;
-            co_return;
         }
 
         if (item.onComplete) {
             item.onComplete();
         }
     }
+    pumping = false;
 }
 
 void WebSocketConnection::WriteChain::schedule(std::vector<uint8_t> frame) {
@@ -487,32 +502,42 @@ boost::asio::awaitable<void> WebSocketConnection::WriteChain::write(std::vector<
     if (!writesEnabled.load(std::memory_order_relaxed)) {
         co_return;
     }
-    struct Gate {
-        bool done = false;
-    };
-    const std::shared_ptr<Gate>          gate = std::make_shared<Gate>();
-    const std::shared_ptr<WriteChain>    self = shared_from_this();
-    boost::asio::post(socket.get_executor(), [self, gate, f = std::move(frame)]() mutable {
-        if (!self->writesEnabled.load(std::memory_order_relaxed)) {
-            gate->done = true;
-            return;
-        }
-        self->enqueueOnExecutor(PendingWrite{std::move(f), [gate]() { gate->done = true; }});
-    });
-    while (!gate->done) {
-        co_await boost::asio::post(socket.get_executor(), boost::asio::use_awaitable);
-    }
-    co_return;
+    const std::shared_ptr<WriteChain> self = shared_from_this();
+    auto token = boost::asio::use_awaitable;
+    // Suspends until the pump has dealt with this frame, without polling.
+    co_await boost::asio::async_initiate<decltype(token), void()>(
+        [self](auto handler, std::vector<uint8_t> f) {
+            // The handler is move-only, and std::function needs something copyable.
+            const auto shared = std::make_shared<decltype(handler)>(std::move(handler));
+            std::function<void()> resume = [shared] {
+                const auto executor = boost::asio::get_associated_executor(*shared);
+                boost::asio::post(executor, [shared] { std::move(*shared)(); });
+            };
+            boost::asio::post(self->socket.get_executor(),
+                              [self, resume = std::move(resume), f = std::move(f)]() mutable {
+                                  if (!self->writesEnabled.load(std::memory_order_relaxed)) {
+                                      resume();
+                                      return;
+                                  }
+                                  self->enqueueOnExecutor(PendingWrite{std::move(f), std::move(resume)});
+                              });
+        },
+        token, std::move(frame));
 }
 
 WebSocketConnection::WebSocketConnection(tcp_socket& sock, std::string clientIp,
                                          std::string selectedSubprotocol, WebSocketLimits limits)
     : _socket(sock)
     , _readDeadline(sock)
-    , _writeChain(std::make_shared<WriteChain>(sock))
+    , _writeChain(std::make_shared<WriteChain>(sock, limits.writeTimeout))
     , _clientIp(std::move(clientIp))
     , _selectedSubprotocol(std::move(selectedSubprotocol))
     , _limits(std::move(limits)) {}
+
+WebSocketConnection::~WebSocketConnection() {
+    _writeChain->writesEnabled.store(false, std::memory_order_relaxed);
+    _writeChain->deadline.disarm();
+}
 
 void WebSocketConnection::markClosed(uint16_t code, std::string_view reason) {
     _open = false;
@@ -547,6 +572,10 @@ boost::asio::awaitable<void> WebSocketConnection::writeRawFrame(std::vector<uint
     }
     try {
         co_await _writeChain->write(std::move(frame));
+        // Without this a handler looping on send() would spin on a connection that no longer writes.
+        if (_open && !_writeChain->writesEnabled.load(std::memory_order_relaxed)) {
+            markClosed(1006, "write failed");
+        }
     } catch (...) {
         markClosed(1011, "write failed");
         throw;

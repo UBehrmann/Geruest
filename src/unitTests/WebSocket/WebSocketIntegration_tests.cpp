@@ -3,6 +3,8 @@
  * @brief End-to-end WebSocket tests over loopback TCP.
  */
 
+#include <utility>
+#include <ctime>
 #include <gtest/gtest.h>
 
 #include <arpa/inet.h>
@@ -679,6 +681,66 @@ TEST(WebSocketIntegration, SilentClientIsClosedAfterIdleTimeout) {
     }
     EXPECT_EQ(n, 0);
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(4));
+    close(fd);
+}
+
+TEST(WebSocketIntegration, ForeignOriginIsRefused) {
+    Geruest server;
+    server.addRouteWebSocket("/ws", [](WebSocketConnection&, const HTTPRequest&) -> boost::asio::awaitable<void> {
+        co_return;
+    });
+
+    ScopedBackgroundServer bg;
+    bg.launch(server);
+
+    for (const auto& [origin, status] : {std::pair<std::string, std::string>{"http://localhost", "101"},
+                                         std::pair<std::string, std::string>{"http://other.example", "403"}}) {
+        const int fd = connectTo(bg.listenPort());
+        ASSERT_GE(fd, 0);
+        const std::string handshake =
+            "GET /ws HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n"
+            "Origin: " + origin + "\r\n\r\n";
+        ASSERT_TRUE(sendAll(fd, handshake.data(), handshake.size()));
+
+        std::string response;
+        ASSERT_TRUE(recvSome(fd, response, 12));
+        EXPECT_EQ(response.substr(9, 3), status) << origin;
+        close(fd);
+    }
+}
+
+TEST(WebSocketIntegration, ClientThatNeverReadsIsDisconnected) {
+    Geruest server;
+    server.setHttpWriteTimeout(1);
+    std::atomic<bool> handlerDone{false};
+    server.addRouteWebSocket(
+        "/flood", [&handlerDone](WebSocketConnection& ws, const HTTPRequest&) -> boost::asio::awaitable<void> {
+            const std::string chunk(1024 * 1024, 'x');
+            while (ws.isOpen()) {
+                co_await ws.send(chunk);
+            }
+            handlerDone = true;
+        });
+
+    ScopedBackgroundServer bg;
+    bg.launch(server);
+    const int fd = connectTo(bg.listenPort());
+    ASSERT_GE(fd, 0);
+
+    const std::string handshake =
+        "GET /flood HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+    ASSERT_TRUE(sendAll(fd, handshake.data(), handshake.size()));
+
+    const std::clock_t cpuBefore = std::clock();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    while (!handlerDone && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    EXPECT_TRUE(handlerDone);
+    // Waiting for the client must not use the processor.
+    EXPECT_LT(static_cast<double>(std::clock() - cpuBefore) / CLOCKS_PER_SEC, 0.5);
     close(fd);
 }
 

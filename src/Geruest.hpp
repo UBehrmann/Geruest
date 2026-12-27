@@ -107,6 +107,11 @@ class Geruest {
     void setWebSocketIdleTimeout(int seconds);
     void setWebSocketPingInterval(int seconds);
     void addWebSocketSubprotocol(const std::string& name);
+    /**
+     * Other sites whose pages may open WebSockets, e.g. "https://app.example.com"; "*" allows all.
+     * Pages from the server's own host are always allowed.
+     */
+    void setWebSocketAllowedOrigins(const std::vector<std::string>& origins);
 #endif
     void setDatabaseBackend(DatabaseBackend backend);
     void setDatabasePoolSize(size_t size);
@@ -752,6 +757,7 @@ class Geruest {
         bool httpIdleTimeoutSet = false;
         bool httpRequestTimeoutSet = false;
         bool httpWriteTimeoutSet = false;
+        bool webSocketAllowedOriginsSet = false;
         bool errorLogCapacitySet = false;
         bool textResponseCacheMaxEntryBytesSet = false;
         bool textResponseCacheMaxTotalBytesSet = false;

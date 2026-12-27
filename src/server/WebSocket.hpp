@@ -81,10 +81,14 @@ class WebSocketConnection {
     const std::string& clientIp() const noexcept { return _clientIp; }
     const std::string& selectedSubprotocol() const noexcept { return _selectedSubprotocol; }
 
+   public:
+    /** Stops queued writes; the socket is gone once the connection object is. */
+    ~WebSocketConnection();
+
    private:
     /** Serializes all outbound frames on the connection socket executor (session strand). */
     struct WriteChain : std::enable_shared_from_this<WriteChain> {
-        explicit WriteChain(tcp_socket& sock);
+        WriteChain(tcp_socket& sock, std::chrono::seconds writeTimeout);
 
         struct PendingWrite {
             std::vector<uint8_t> frame;
@@ -92,6 +96,8 @@ class WebSocketConnection {
         };
 
         tcp_socket&              socket;
+        const std::chrono::seconds timeout;
+        SocketDeadline           deadline;
         std::atomic<bool>        writesEnabled{true};
         std::deque<PendingWrite> queue;
         bool                     pumping = false;
@@ -138,6 +144,12 @@ WebSocketHandler adaptWebSocketRoute(WebSocketRoute route);
 /** True when Upgrade header lists websocket (may still fail full upgrade validation). */
 [[nodiscard]] bool        isWebSocketUpgradeIntent(const HTTPRequest& req);
 [[nodiscard]] std::string computeAcceptKey(std::string_view secKey);
+/**
+ * Whether a browser page from `origin` may open a WebSocket. Allowed: no Origin (not a browser),
+ * the same host as `host`, or an entry of `allowedOrigins` ("*" allows every origin).
+ */
+[[nodiscard]] bool isWebSocketOriginAllowed(std::string_view origin, std::string_view host,
+                                            const std::vector<std::string>& allowedOrigins);
 [[nodiscard]] std::string buildHandshakeResponse(std::string_view acceptKey,
                                                  std::string_view subprotocol = {});
 [[nodiscard]] std::string pickSubprotocol(std::string_view clientHeader,

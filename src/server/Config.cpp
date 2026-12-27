@@ -279,6 +279,14 @@ void Geruest::loadConfig(const std::string& envFilePath) {
             }
         };
 
+        const std::string originList = ConfigLoader::get("WEBSOCKET_ALLOWED_ORIGINS", "");
+        if (!originList.empty() && !_configFlags.webSocketAllowedOriginsSet) {
+            std::vector<std::string> origins;
+            consumeCommaList(originList, [&origins](const std::string& origin) { origins.push_back(origin); });
+            serverData.setWebSocketAllowedOrigins(std::move(origins));
+            sendToLogger("WEBSOCKET_ALLOWED_ORIGINS loaded from config: " + originList);
+        }
+
         std::string preserveList = ConfigLoader::get("OBFUSCATE_PRESERVE", "");
         if (!preserveList.empty()) {
             consumeCommaList(preserveList,

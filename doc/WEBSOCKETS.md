@@ -77,6 +77,18 @@ server.addWebSocketSubprotocol("chat");                // optional negotiation
 - Gated WebSocket routes: gate runs before the handshake; denial returns **403 Forbidden** (no upgrade).
 - Use a reverse proxy (nginx, Caddy) for WSS/TLS termination.
 
+## Allowed origins
+
+Browsers send cookies along with a WebSocket upgrade from any site, so the server checks the `Origin` header. An upgrade is refused with **403** unless it comes from a page on the same host (the `Host` header), from no browser at all (no `Origin`), or from a listed origin:
+
+```cpp
+server.setWebSocketAllowedOrigins({"https://app.example.com"});  // {"*"} allows every site
+```
+
+Or set `WEBSOCKET_ALLOWED_ORIGINS` (comma separated). Behind a reverse proxy, pass the public host through (nginx: `proxy_set_header Host $host;`), otherwise every browser upgrade is refused.
+
+A client that stops reading is disconnected after `HTTP_WRITE_TIMEOUT`.
+
 ## Client example (browser)
 
 ```javascript

@@ -26,6 +26,8 @@ struct WebSocketLimits {
     size_t               maxMessageBytes = 16 * 1024 * 1024;
     std::chrono::seconds idleTimeout{0};
     std::chrono::seconds pingInterval{0};
+    /** Set from HTTP_WRITE_TIMEOUT: a client that stops reading is disconnected. */
+    std::chrono::seconds writeTimeout{60};
 };
 
 }  // namespace geruest

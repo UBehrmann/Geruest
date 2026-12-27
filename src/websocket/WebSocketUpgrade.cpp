@@ -44,6 +44,17 @@ boost::asio::awaitable<bool> handleUpgrade(Handler& host, HTTPRequest* request) 
         co_return true;
     }
 
+    // Browsers send cookies with cross-site upgrades and CORS does not apply to them.
+    if (!isWebSocketOriginAllowed(request->getHeaderView("origin"), request->getHeaderView("host"),
+                                  host.serverData.getWebSocketAllowedOrigins())) {
+        host.sendToLoggerError("WebSocket upgrade refused for origin: " + request->getHeader("origin"));
+        HTTPResponse forbidden = responseForbidden(request);
+        forbidden.serializeTo(host.responseScratch_);
+        co_await host.sendSocketAsync(host.responseScratch_.data(), host.responseScratch_.size());
+        host.markUpgraded();
+        co_return true;
+    }
+
     if (auto denial = co_await host.checkRouteGateDenialAsync(*request)) {
         applyCorsHeaders(*denial, host.serverData.getCorsConfig(), request);
         denial->serializeTo(host.responseScratch_);
@@ -73,7 +84,9 @@ boost::asio::awaitable<bool> handleUpgrade(Handler& host, HTTPRequest* request) 
         ~ActiveWebSocket() { m.adjustActiveWebSockets(-1); }
     } activeWs{metrics};
 
-    WebSocketConnection ws(host.clientSocket, host.IP, subprotocol, host.serverData.getWebSocketLimits());
+    WebSocketLimits limits = host.serverData.getWebSocketLimits();
+    limits.writeTimeout = host.serverData.getHttpTimeouts().write;
+    WebSocketConnection ws(host.clientSocket, host.IP, subprotocol, limits);
     bool handlerFailed = false;
     try {
         co_await (*wsHandler)(ws, *request);
