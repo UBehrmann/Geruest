@@ -186,6 +186,9 @@ void applyCacheHeaders(HTTPResponse& response, const StaticCacheHeaders& headers
     if (!headers.lastModified.empty()) {
         response.setHeader("Last-Modified", headers.lastModified);
     }
+    if (headers.varyAcceptEncoding) {
+        response.setHeader("Vary", "Accept-Encoding");
+    }
 }
 
 }  // namespace geruest

@@ -11,6 +11,9 @@ namespace geruest {
 class HTTPRequest;
 class HTTPResponse;
 
+/** True when the request's Accept-Encoding lists gzip. */
+bool requestAcceptsGzip(const HTTPRequest* request);
+
 /** Compress response body when client accepts gzip and payload is large enough. */
 void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request);
 

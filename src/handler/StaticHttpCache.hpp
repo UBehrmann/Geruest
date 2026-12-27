@@ -20,6 +20,8 @@ struct StaticCacheHeaders {
     std::string cacheControl;
     std::string etag;
     std::string lastModified;
+    /** Set for responses whose body depends on the client's Accept-Encoding. */
+    bool varyAcceptEncoding = false;
 };
 
 std::string formatHttpDate(std::filesystem::file_time_type fileTime);

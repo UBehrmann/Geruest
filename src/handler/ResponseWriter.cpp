@@ -28,6 +28,7 @@
 #include "modules/ModuleHooks.hpp"
 #include "data/TextResponseCache.hpp"
 #include "data/ServerData.hpp"
+#include "handler/GzipResponse.hpp"
 #include "handler/StaticFileResolver.hpp"
 #include "handler/StaticHttpCache.hpp"
 
@@ -274,7 +275,9 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
     char bufferToSend[HttpFraming::kBufferSize];
 
     if (contentType == "text/html" || contentType == "text/javascript" || contentType == "text/css") {
-        const std::string cacheKey = TextResponseCache::makeKey(contentType, contentPath);
+        // Plain and gzip variants are cached separately, each with its own ETag.
+        const std::string cacheKey = TextResponseCache::makeKey(contentType, contentPath) +
+                                     (requestAcceptsGzip(httpRequest) ? "|gzip" : "");
         const std::string requestPath = httpRequest != nullptr ? httpRequest->getPathString() : std::string();
         std::optional<std::string> mergedAssetOwnerPage;
         if (httpRequest != nullptr && (contentType == "text/javascript" || contentType == "text/css")) {
@@ -309,6 +312,7 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
                     resolveStaticCacheHeaders(host.serverData, contentType, extensionFromContentPath(contentPath), false);
                 validators.etag = cached.etag;
                 validators.lastModified = cached.lastModified;
+                validators.varyAcceptEncoding = true;
                 co_await sendNotModifiedAsync(validators, host);
                 co_return;
             }
@@ -337,18 +341,22 @@ boost::asio::awaitable<void> ResponseWriter::sendFileAsync(const std::string& co
             co_return;
         }
 
-        const StaticCacheHeaders validators =
-            buildTextValidators(host.serverData, contentType, contentPath, perRequestText, *processed);
+        HTTPResponse textResponse("200 OK");
+        textResponse.setHeader("Content-Type", contentType);
+        textResponse.setBody(*processed);
+        applyResponseCompression(textResponse, httpRequest);
+
+        // ETag comes from the body actually sent, so it differs between plain and gzip.
+        StaticCacheHeaders validators =
+            buildTextValidators(host.serverData, contentType, contentPath, perRequestText, textResponse.getBody());
+        validators.varyAcceptEncoding = true;
         if (httpRequest != nullptr && matchesNotModified(*httpRequest, validators)) {
             co_await sendNotModifiedAsync(validators, host);
             co_return;
         }
 
-        HTTPResponse htmlResponse("200 OK");
-        htmlResponse.setHeader("Content-Type", contentType);
-        applyCacheHeaders(htmlResponse, validators);
-        htmlResponse.setBody(*processed);
-        htmlResponse.serializeTo(responseScratch_);
+        applyCacheHeaders(textResponse, validators);
+        textResponse.serializeTo(responseScratch_);
         if (!perRequestText) {
             host.serverData.textResponseCache().store(cacheKey, contentPath, responseScratch_, validators.etag,
                                                       validators.lastModified, host.serverData.isDevMode(),

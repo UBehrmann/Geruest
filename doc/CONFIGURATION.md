@@ -135,6 +135,12 @@ server.setCacheBustToken("optional-deploy-id");  // else site-revision hash at i
 
 `enableDevMode()` forces `Cache-Control: no-store` and skips cache-bust URL rewriting.
 
+## Compression
+
+Static HTML, CSS and JS files and route responses with a text, JSON, JavaScript or XML type are sent with `Content-Encoding: gzip` when the client accepts it, the body is at least 1 KiB and compression makes it smaller. Images and other binaries are sent as they are, as is the 404 page. There is nothing to configure.
+
+Static text responses carry `Vary: Accept-Encoding`, and the plain and gzip variants have separate ETags and cache entries.
+
 ## Common Patterns
 
 ### Database backend selection

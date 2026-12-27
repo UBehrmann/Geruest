@@ -107,7 +107,17 @@ std::optional<std::string> gzipCompress(std::string_view input) {
     return out;
 }
 
+// Appends, so an existing "Vary: Origin" from CORS survives.
+void addVaryAcceptEncoding(HTTPResponse& response) {
+    const std::string vary = response.getHeaderValue("Vary");
+    response.setHeader("Vary", vary.empty() ? "Accept-Encoding" : vary + ", Accept-Encoding");
+}
+
 }  // namespace
+
+bool requestAcceptsGzip(const HTTPRequest* request) {
+    return request != nullptr && acceptsGzip(request->getHeaderView("accept-encoding"));
+}
 
 void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request) {
     if (request == nullptr) {
@@ -119,7 +129,7 @@ void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request
     if (response.hasHeader("Content-Encoding")) {
         return;
     }
-    if (!acceptsGzip(request->getHeaderView("accept-encoding"))) {
+    if (!requestAcceptsGzip(request)) {
         return;
     }
     if (!isCompressibleContentType(response.getHeaderValue("Content-Type"))) {
@@ -133,7 +143,7 @@ void applyResponseCompression(HTTPResponse& response, const HTTPRequest* request
 
     response.setBody(*compressed);
     response.setHeader("Content-Encoding", "gzip");
-    response.setHeader("Vary", "Accept-Encoding");
+    addVaryAcceptEncoding(response);
 }
 
 }  // namespace geruest
