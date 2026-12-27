@@ -74,7 +74,7 @@ boost::asio::awaitable<bool> Handler::sendSocketAsync(const char* bufferToSend, 
     co_return co_await writer_.sendSocketAsync(bufferToSend, size);
 }
 
-boost::asio::awaitable<bool> Handler::enforcePageAccessAsync(const HTTPRequest& request,
+boost::asio::awaitable<bool> Handler::enforcePageAccessAsync(HTTPRequest& request,
                                                              const std::string& pagePath,
                                                              PageAccessDenyStyle denyStyle,
                                                              const std::optional<ResolvedPageGate>& resolvedGate) {
@@ -108,6 +108,12 @@ boost::asio::awaitable<bool> Handler::enforcePageAccessAsync(const HTTPRequest& 
     }
     if (*allowed) {
         co_return true;
+    }
+
+    // Without a redirect target, a denied page or merged asset looks exactly like a missing one.
+    if (gate->redirectTo.empty()) {
+        co_await writer_.sendNotFoundResponseAsync(&request, *this);
+        co_return false;
     }
 
     if (denyStyle == PageAccessDenyStyle::Forbidden) {

@@ -6,7 +6,7 @@ Custom `bool(const HTTPRequest&)` access checks for static HTML pages and API ro
 |---|------------------------|--------------------------------|----------------------------------------|
 | Target | Static HTML from `addRoot()` | Sync or async route handler | WebSocket handler (coroutine or callback) |
 | Gate | Sync or async (`PageGateHandler` / `AsyncPageGateHandler` overload) | Optional third argument: sync or async gate | Optional third argument: sync or async gate |
-| On deny | **302 Found** redirect | **403 Forbidden** | **403 Forbidden** (before handshake) |
+| On deny | **404**, or **302** to `redirectTo` | **403 Forbidden** | **403 Forbidden** (before handshake) |
 | Registers handler | No (page already on disk) | Yes | Yes |
 
 ## Quick Start
@@ -17,7 +17,7 @@ using namespace geruest;
 
 auto server = std::make_unique<Geruest>();
 
-// Static page: deny → 302 redirect
+// Static page: deny → 404, as if the page did not exist
 server->addGatedPage("/devices/devices", [](const HTTPRequest& req) {
     return req.getParam("token") == "secret"
         || req.getHeader("authorization") == "Bearer mytoken";
@@ -25,7 +25,7 @@ server->addGatedPage("/devices/devices", [](const HTTPRequest& req) {
 
 server->addGatedPage("/admin/dashboard", checkAdminSession, "/login");
 
-// Async page gate: deny → 302 redirect (use when gate needs co_await, e.g. DB session)
+// Async page gate with a redirect target: deny → 302 (use when gate needs co_await, e.g. DB session)
 server->addGatedPage("/admin/dashboard", checkAdminSessionAsync, "/login");
 
 // API route without gate
@@ -89,13 +89,13 @@ void clearGatedPages();
 `AsyncPageGateHandler` is `std::function<boost::asio::awaitable<bool>(const HTTPRequest&)>` (alias `AsyncPageGateAccess` in `geruest` namespace).
 
 - Return `true` → page is served normally
-- Return `false` → **302 Found** with `Location` header
+- Return `false` → denied, see below
 
 #### Redirect behavior
 
 | `redirectTo` | On denial |
 |--------------|-----------|
-| Empty (default) | Language-aware index: `/de/foo` → `/de/`, otherwise `/` |
+| Empty (default) | **404 Not Found**, the same answer as a missing page (including your custom 404 page) |
 | Custom path | Language-aware: `/de/admin` + `/login` → `/de/login` |
 
 Targets that already include a language prefix (e.g. `/en/login`) or an external URL are left unchanged.
@@ -174,17 +174,17 @@ You can also register a route and gate separately (`addRoute` + `addRouteGate`),
 
 ## Interaction with Basic Auth
 
-Both can apply to the same static page. Basic Auth runs first (`401` on failure), then the page gate (`302` on failure).
+Both can apply to the same static page. Basic Auth runs first (`401` on failure), then the page gate (`404`, or `302` with `redirectTo`, on failure).
 
 ## Notes
 
 **Pages**
 
 - Gate runs after Basic Auth when serving HTML
-- Handler exceptions are treated as denial (redirect)
+- If the handler throws, the answer is **500** and the page is not served
 - Gated pages skip the text-response cache so access is checked on every request
 - Use the `AsyncPageGateHandler` overload of `addGatedPage` when the gate needs `co_await` (database/session lookup)
-- With `mergeAssets=true`, **merged JS/CSS bundles** for a gated or Basic Auth page are protected automatically (same gate/auth as the HTML). Denied asset requests return **403** (not 302). Requires `mergeAssets=true`; individual shared scripts with merging disabled are not auto-protected.
+- With `mergeAssets=true`, **merged JS/CSS bundles** for a gated or Basic Auth page are protected automatically (same gate/auth as the HTML). Denied asset requests return **403** (not 302), or **404** when the gate has no `redirectTo`. Requires `mergeAssets=true`; individual shared scripts with merging disabled are not auto-protected.
 
 **API routes**
 

@@ -200,12 +200,6 @@ std::optional<ResolvedPageGate> GateRegistry::findResolvedPageGate(const std::st
 
 std::string GateRegistry::resolvePageGateRedirect(const std::string& redirectTo,
                                                   const std::string& requestPath) const {
-    if (redirectTo.empty()) {
-        if (_languages != nullptr && _languages->hasLanguages()) {
-            return _languages->normalizeRedirectTargetLanguage("/", requestPath);
-        }
-        return defaultPageGateRedirect(requestPath);
-    }
     if (_languages != nullptr) {
         return _languages->normalizeRedirectTargetLanguage(redirectTo, requestPath);
     }

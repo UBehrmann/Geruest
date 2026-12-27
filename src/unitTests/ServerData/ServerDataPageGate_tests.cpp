@@ -86,18 +86,10 @@ TEST(ServerDataPageGate, EmptyPathOrHandlerIgnored) {
     EXPECT_FALSE(sd.findMatchingPageGate("/valid").has_value());
 }
 
-TEST(ServerDataPageGate, DefaultRedirectHelper) {
-    EXPECT_EQ(defaultPageGateRedirect("/de/secret"), "/de/");
-    EXPECT_EQ(defaultPageGateRedirect("/fr/admin"), "/fr/");
-    EXPECT_EQ(defaultPageGateRedirect("/secret"), "/");
-    EXPECT_EQ(defaultPageGateRedirect("/"), "/");
-}
-
 TEST(ServerDataPageGate, ResolveRedirectPreservesRequestLanguage) {
     ServerData sd;
     sd.setAvailableLanguages({"en", "de"});
 
-    EXPECT_EQ(sd.resolvePageGateRedirect("", "/de/secret"), "/de/");
     EXPECT_EQ(sd.resolvePageGateRedirect("/login", "/de/admin"), "/de/login");
     EXPECT_EQ(sd.resolvePageGateRedirect("/login", "/admin"), "/login");
     EXPECT_EQ(sd.resolvePageGateRedirect("/en/login", "/de/admin"), "/en/login");

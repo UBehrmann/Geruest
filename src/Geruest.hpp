@@ -515,8 +515,8 @@ class Geruest {
     /**
      * @brief Register a custom access check for a static HTML page (sync or async gate).
      * @param path Page path to gate (supports asterisk wildcard, e.g. /admin/...)
-     * @param gate Handler returning true to allow access, false to redirect
-     * @param redirectTo Optional redirect target on denial (empty = language-aware index)
+     * @param gate Handler returning true to allow access, false to deny
+     * @param redirectTo Redirect target on denial (empty = 404, the same answer as a missing page)
      * @note On the same path, an async gate wins over a sync gate.
      */
     void addGatedPage(const std::string& path, PageGateHandler gate, const std::string& redirectTo = "");

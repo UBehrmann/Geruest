@@ -7,7 +7,6 @@
 #define GERUEST_SERVERTYPES_HPP
 
 #include <boost/asio/awaitable.hpp>
-#include <cctype>
 #include <functional>
 #include <string>
 
@@ -79,16 +78,6 @@ inline std::string canonicalRequestPath(std::string path) {
         path.resize(path.size() - 4);
     }
     return path;
-}
-
-/** Default redirect when a page gate denies access and no custom target is set. */
-inline std::string defaultPageGateRedirect(const std::string& requestPath) {
-    if (requestPath.size() >= 4 && requestPath[0] == '/' &&
-        std::isalpha(static_cast<unsigned char>(requestPath[1])) &&
-        std::isalpha(static_cast<unsigned char>(requestPath[2])) && requestPath[3] == '/') {
-        return requestPath.substr(0, 4);
-    }
-    return "/";
 }
 
 }  // namespace geruest

@@ -12,7 +12,7 @@
 | **Translations** | Multi-language with JSON files | `setAvailableLanguages()` |
 | **CORS** | Path-scoped allowlist + OPTIONS preflight | `enableCors()` |
 | **Basic Auth** | SHA-256 password protection | `BasicAuth` |
-| **Gated Pages & Routes** | Custom access checks for HTML pages (302), API routes (403), and WebSocket upgrades (403) | `addGatedPage()`, `addRoute(..., gate)`, `addRouteWebSocket(..., gate)` |
+| **Gated Pages & Routes** | Custom access checks for HTML pages (404 or 302), API routes (403), and WebSocket upgrades (403) | `addGatedPage()`, `addRoute(..., gate)`, `addRouteWebSocket(..., gate)` |
 | **Email/SMTP** | Send emails via SMTP (with TLS) | `EmailSender` |
 | **JSON Parsing** | String-based JSON handling | `JSONParser` |
 | **WebP Conversion** | Auto-convert images to WebP | `WebPConverter` |
@@ -249,7 +249,7 @@ server.addRoute("/admin", [&auth](const HTTPRequest& req) {
 
 ## Gated Pages & Routes
 
-Custom access checks for static HTML pages, API routes, and WebSocket upgrades. Page gates deny with **302**; route and WebSocket gates deny with **403**.
+Custom access checks for static HTML pages, API routes, and WebSocket upgrades. Page gates deny with **404**, or **302** when a redirect target is given; route and WebSocket gates deny with **403**.
 
 ```cpp
 server.addGatedPage("/devices/devices", [](const HTTPRequest& req) {

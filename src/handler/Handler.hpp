@@ -79,7 +79,7 @@ class Handler {
     void recordErrorLogEntry(int status, const HTTPRequest* request) const;
     void setInFlight(bool inFlight);
 
-    boost::asio::awaitable<bool> enforcePageAccessAsync(const HTTPRequest& request, const std::string& pagePath,
+    boost::asio::awaitable<bool> enforcePageAccessAsync(HTTPRequest& request, const std::string& pagePath,
                                                         PageAccessDenyStyle denyStyle,
                                                         const std::optional<ResolvedPageGate>& resolvedGate =
                                                             std::nullopt);

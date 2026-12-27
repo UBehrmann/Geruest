@@ -181,7 +181,12 @@ class StaticCompressionTest : public ::testing::Test {
         std::ofstream(root_ / "assets/css/big.css") << css_;
         std::ofstream(root_ / "assets/css/small.css") << "body{}";
 
+        std::filesystem::create_directories(root_ / "html/members");
+        std::ofstream(root_ / "html/members/list.html") << "<html><body>members only</body></html>";
+
         server_.addRoot(root_.string());
+        server_.addGatedPage("/members/*", [](const HTTPRequest&) { return false; });
+        server_.addGatedPage("/account", [](const HTTPRequest&) { return false; }, "/login");
         server_.setAvailableLanguages({"en"});  // builds "/" from the template and its components
         server_.setPort(0);
         server_.setWorkerThreadCount(2);
@@ -271,4 +276,13 @@ TEST_F(StaticCompressionTest, SmallFileStaysPlain) {
     const std::string response = httpGet(port_, "/small.css", kGzip);
     EXPECT_EQ(headerValue(response, "Content-Encoding"), "");
     EXPECT_EQ(body(response), "body{}");
+}
+
+TEST_F(StaticCompressionTest, GatedPageWithoutRedirectLooksMissing) {
+    const std::string denied  = httpGet(port_, "/members/list");
+    const std::string missing = httpGet(port_, "/nothing/here");
+
+    EXPECT_EQ(denied.rfind("HTTP/1.1 404", 0), 0u) << denied;
+    EXPECT_EQ(denied, missing);
+    EXPECT_EQ(httpGet(port_, "/account").rfind("HTTP/1.1 302", 0), 0u);
 }
