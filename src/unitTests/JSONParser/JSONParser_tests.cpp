@@ -573,3 +573,43 @@ TEST(JSONParserTest, StrictModeThrowsOnInvalidJson) {
 TEST(JSONParserTest, StrictModeThrowsOnTrailingData) {
     EXPECT_THROW(JSONParser(R"({"a":1}extra)", true), std::runtime_error);
 }
+
+TEST(JSONParserRobustness, ArrayWithUnexpectedCharacterFailsInsteadOfLooping) {
+    for (const char* input : {"[x", "[1 x]", "[tru]", "[}", "[1,:]", "[\"a\" ?"}) {
+        EXPECT_FALSE(geruest::JSONParser(std::string(input)).ok()) << input;
+    }
+}
+
+TEST(JSONParserRobustness, BadElementInsideNestedArrayTerminates) {
+    geruest::JSONParser array(std::string("[[x]]"));
+    ASSERT_EQ(array.getJSONArray().size(), 1u);
+    EXPECT_FALSE(array.getJSONArray()[0].ok());
+}
+
+TEST(JSONParserRobustness, ExponentNumbersInArraysAndObjects) {
+    EXPECT_TRUE(geruest::JSONParser(std::string("[1e5, -2.5E-3, 1e+2]")).ok());
+
+    geruest::JSONParser object(std::string("{\"a\":1.5e3,\"b\":2}"));
+    EXPECT_TRUE(object.ok());
+    EXPECT_EQ(object.getString("a"), "1.5e3");
+    EXPECT_EQ(object.getInt("b"), 2);
+}
+
+TEST(JSONParserRobustness, ArrayDepthIsLimited) {
+    const auto nested = [](size_t depth) { return std::string(depth, '[') + std::string(depth, ']'); };
+
+    EXPECT_TRUE(geruest::JSONParser(nested(64)).ok());
+    EXPECT_FALSE(geruest::JSONParser(nested(65)).ok());
+    EXPECT_FALSE(geruest::JSONParser(nested(200000)).ok());
+}
+
+TEST(JSONParserRobustness, ArrayOfObjectsSurvivesCopies) {
+    std::vector<geruest::JSONParser> copies;
+    {
+        geruest::JSONParser array(std::string("[{\"n\":1},{\"n\":2}]"));
+        copies = array.getJSONArray();
+    }
+    ASSERT_EQ(copies.size(), 2u);
+    EXPECT_EQ(copies[1].getInt("n"), 2);
+}
+

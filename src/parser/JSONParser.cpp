@@ -89,6 +89,11 @@ JSONParser::JSONParser(std::string_view json, std::shared_ptr<const std::string>
     parseJSON();
 }
 
+JSONParser::JSONParser(std::string_view json, std::shared_ptr<const std::string> lifetime, Nested nested)
+    : _lifetimeBacking(std::move(lifetime)), _view(json), _depth(nested.depth) {
+    parseJSON();
+}
+
 JSONParser::JSONParser(std::map<std::string, std::string> initialData) : data(std::move(initialData)) {}
 
 void JSONParser::failParse(const char* message) {
@@ -179,10 +184,22 @@ std::string JSONParser::readNumber() {
         number += _view[jp];
         jp++;
     }
-    while (jp < _view.length() && 
-           (std::isdigit(_view[jp]) || _view[jp] == '.')) {
+    const auto readDigits = [this, &number] {
+        while (jp < _view.length() &&
+               (std::isdigit(static_cast<unsigned char>(_view[jp])) || _view[jp] == '.')) {
+            number += _view[jp];
+            jp++;
+        }
+    };
+    readDigits();
+    if (jp < _view.length() && (_view[jp] == 'e' || _view[jp] == 'E')) {
         number += _view[jp];
         jp++;
+        if (jp < _view.length() && (_view[jp] == '+' || _view[jp] == '-')) {
+            number += _view[jp];
+            jp++;
+        }
+        readDigits();
     }
     return number;
 }
@@ -301,9 +318,24 @@ void JSONParser::parseArray() {
         return;
     }
     jp++;
+
+    if (_depth >= kMaxArrayDepth) {
+        _tooDeep = true;
+        failParse("JSON arrays nested too deeply");
+        return;
+    }
+
+    // Nested arrays and objects point into this buffer instead of copying it once per level.
+    if (!_lifetimeBacking) {
+        _lifetimeBacking = std::make_shared<const std::string>(_view);
+        _view = *_lifetimeBacking;
+        _ownedStorage.clear();
+    }
     
     // Parse array elements
     while (jp < _view.length()) {
+        const size_t iterationStart = jp;
+
         // Skip whitespace
         while (jp < _view.length() && isWhiteSpace(_view[jp])) {
             jp++;
@@ -316,12 +348,27 @@ void JSONParser::parseArray() {
         }
         
         // Read the element (should be an object)
+        const size_t elementStart = jp;
         std::string element = readData();
         
         // If it's an object, parse it and add to arrayData
         if (!element.empty()) {
-            JSONParser parser(element);
-            arrayData.push_back(parser);
+            std::shared_ptr<const std::string> backing = _lifetimeBacking;
+            std::string_view slice;
+            if (_view[elementStart] == '{' || _view[elementStart] == '[') {
+                slice = _view.substr(elementStart, jp - elementStart);
+                std::string().swap(element);
+            } else {
+                backing = std::make_shared<const std::string>(std::move(element));
+                slice = *backing;
+            }
+            JSONParser parser(slice, std::move(backing), Nested{_depth + 1});
+            if (parser._tooDeep) {
+                _tooDeep = true;
+                failParse("JSON arrays nested too deeply");
+                return;
+            }
+            arrayData.push_back(std::move(parser));
         }
         
         // Skip whitespace
@@ -335,6 +382,12 @@ void JSONParser::parseArray() {
         } else if (jp < _view.length() && _view[jp] == ']') {
             jp++;
             break;
+        }
+
+        // Without this, a character that starts no value would be read forever.
+        if (jp == iterationStart) {
+            failParse("unexpected character in array");
+            return;
         }
     }
 }

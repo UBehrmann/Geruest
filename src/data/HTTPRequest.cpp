@@ -538,7 +538,9 @@ void HTTPRequest::parseJsonBody() {
         return;
     }
     for (const std::string& key : parser.getKeys()) {
-        _jsonParams[key] = parser.getString(key);
+        if (!_jsonParams.contains(key)) {
+            _jsonParams.emplace(key, parser.getString(key));
+        }
     }
 }
 

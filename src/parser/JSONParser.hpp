@@ -44,6 +44,16 @@ private:
     bool _strict = false;
     std::string _parseError;
 
+    /** Arrays nested in arrays are parsed recursively, so their depth is capped. */
+    static constexpr size_t kMaxArrayDepth = 64;
+    size_t _depth = 0;
+    bool _tooDeep = false;
+
+    struct Nested {
+        size_t depth;
+    };
+    JSONParser(std::string_view json, std::shared_ptr<const std::string> lifetime, Nested nested);
+
     void failParse(const char* message);
 
     void finishParse();
